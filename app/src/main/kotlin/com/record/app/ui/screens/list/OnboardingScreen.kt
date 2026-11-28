@@ -194,9 +194,8 @@ fun OnboardingScreen(
             if (previewNames.isNotEmpty()) {
                 Text(
                     "${previewNames.size} student${if (previewNames.size == 1) "" else "s"}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontFeatureSettings = "tnum"
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(8.dp))
 

@@ -209,7 +209,7 @@ fun PhotoViewerDialog(
                     },
                     modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape)
                 ) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete photo", tint = Color.White)
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete photo", tint = Color.White)
                 }
             }
         }

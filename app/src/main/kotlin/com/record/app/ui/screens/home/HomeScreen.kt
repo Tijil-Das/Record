@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
@@ -21,12 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.record.app.R
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.StudentUiState
@@ -129,7 +130,7 @@ fun HomeScreen(
                 Row {
                     IconButton(onClick = onStudentList) {
                         Icon(
-                            Icons.AutoMirrored.Rounded.FormatListBulleted,
+                            painter = painterResource(R.drawable.ic_list),
                             contentDescription = "Student list",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -350,16 +351,14 @@ private fun ProgressRing(done: Int, total: Int, reduceMotion: Boolean) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = done.toString(),
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum"
+                fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = "of $total",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFeatureSettings = "tnum"
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

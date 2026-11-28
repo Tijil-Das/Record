@@ -1,6 +1,8 @@
 package com.record.app.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -101,8 +103,9 @@ fun AppNavGraph(
         composable(Routes.RECORDING) { backStackEntry ->
             val encodedName = backStackEntry.arguments?.getString("name") ?: ""
             val name = URLDecoder.decode(encodedName, "UTF-8")
+            val listState by appViewModel.listState.collectAsState()
             val index = appViewModel.getStudentIndex(name).coerceAtLeast(0)
-            val total = appViewModel.listState.value.students.size.coerceAtLeast(1)
+            val total = listState.students.size.coerceAtLeast(1)
 
             RecordingFlowScreen(
                 studentName = name,

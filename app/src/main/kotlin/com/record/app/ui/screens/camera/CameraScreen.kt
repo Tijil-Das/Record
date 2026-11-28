@@ -33,10 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.FlashAuto
-import androidx.compose.material.icons.rounded.FlashOff
-import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -44,12 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -59,6 +57,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.record.app.R
 import com.record.app.data.FileRepository
 import com.record.app.ui.components.PhotoViewerDialog
 import com.record.app.ui.components.performIfEnabled
@@ -491,11 +490,13 @@ fun CameraScreen(
         ) {
             if (hasFlashUnit) {
                 CameraControlButton(
-                    icon = when (flashMode) {
-                        "ON" -> Icons.Rounded.FlashOn
-                        "OFF" -> Icons.Rounded.FlashOff
-                        else -> Icons.Rounded.FlashAuto
-                    },
+                    painter = painterResource(
+                        when (flashMode) {
+                            "ON" -> R.drawable.ic_flash_on
+                            "OFF" -> R.drawable.ic_flash_off
+                            else -> R.drawable.ic_flash_auto
+                        }
+                    ),
                     contentDescription = "Flash: $flashMode",
                     onClick = {
                         val next = when (flashMode) {
@@ -509,7 +510,7 @@ fun CameraScreen(
                 )
             }
             CameraControlButton(
-                icon = Icons.Rounded.Cameraswitch,
+                painter = painterResource(R.drawable.ic_camera_switch),
                 contentDescription = "Flip camera",
                 onClick = {
                     val nextFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
@@ -527,9 +528,8 @@ fun CameraScreen(
             Text(
                 "${String.format("%.1f", zoomLevel)}x",
                 color = Color.White.copy(alpha = 0.9f),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -590,8 +590,7 @@ fun CameraScreen(
                         Text(
                             text = "${sessionPhotos.size} photo${if (sessionPhotos.size == 1) "" else "s"}",
                             color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFeatureSettings = "tnum",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
@@ -658,7 +657,7 @@ fun CameraScreen(
 
 @Composable
 private fun CameraControlButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    painter: Painter,
     contentDescription: String,
     onClick: () -> Unit
 ) {
@@ -668,6 +667,6 @@ private fun CameraControlButton(
             .background(Color.Black.copy(alpha = 0.45f), CircleShape)
             .size(44.dp)
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(painter = painter, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }

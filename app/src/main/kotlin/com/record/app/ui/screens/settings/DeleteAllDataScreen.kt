@@ -275,9 +275,8 @@ private fun DataRow(label: String, value: String) {
         )
         Text(
             value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontFeatureSettings = "tnum"
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }

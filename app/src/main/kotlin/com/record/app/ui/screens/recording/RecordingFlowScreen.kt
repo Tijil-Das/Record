@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +46,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.record.app.R
 import com.record.app.data.FileRepository
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
@@ -210,9 +212,8 @@ fun RecordingFlowScreen(
                             }
                             Text(
                                 sub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFeatureSettings = "tnum"
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
@@ -749,9 +750,8 @@ private fun PhotosStep(
             Text("Photos", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             Text(
                 "${photos.size} photo${if (photos.size == 1) "" else "s"}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFeatureSettings = "tnum"
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(Modifier.height(16.dp))
@@ -763,7 +763,7 @@ private fun PhotosStep(
                 .height(56.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
+            Icon(painter = painterResource(R.drawable.ic_photo_camera), contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Open camera", style = MaterialTheme.typography.labelLarge)
         }
