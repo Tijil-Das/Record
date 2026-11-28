@@ -9,9 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,6 +27,7 @@ import com.record.app.ui.components.AppOutlinedButton
 import com.record.app.ui.components.AppTextField
 import com.record.app.ui.components.AppTopBar
 import com.record.app.ui.components.ResponsiveContainer
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.AppTheme
 import com.record.app.ui.theme.Radius
 import com.record.app.ui.theme.Size
@@ -409,7 +407,7 @@ fun SettingsScreen(
                         AppOutlinedButton(
                             text = "Delete all data",
                             onClick = onDeleteAllData,
-                            leadingIcon = Icons.Rounded.Delete,
+                            leadingIcon = AppIcons.Delete,
                             contentColor = MaterialTheme.colorScheme.error,
                             borderColor = MaterialTheme.colorScheme.error,
                             modifier = Modifier.fillMaxWidth()
@@ -460,7 +458,7 @@ private fun EmailDomainsDialog(
                     value = rawText,
                     onValueChange = { rawText = it },
                     label = "Domains",
-                    placeholder = "@gmail.com, @school.edu",
+                    helperText = "Example: @gmail.com, @school.edu",
                     singleLine = false,
                     minLines = 2,
                     maxLines = 4,
@@ -529,7 +527,7 @@ private fun SettingsSelectorRow(
             )
             Spacer(Modifier.width(Space.xs))
             Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
+                imageVector = AppIcons.ChevronDown,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(Size.iconSmall)
