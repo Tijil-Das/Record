@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.record.app.data.AppSettings
 import com.record.app.data.FileRepository
 import com.record.app.data.SettingsRepository
 import com.record.app.ui.screens.camera.CameraScreen
@@ -43,10 +44,7 @@ fun AppNavGraph(
     repo: FileRepository,
     settingsRepo: SettingsRepository,
     appViewModel: AppViewModel,
-    fasterShooting: Boolean,
-    hapticsEnabled: Boolean,
-    defaultFlash: String,
-    defaultLens: String
+    settings: AppSettings
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -76,6 +74,7 @@ fun AppNavGraph(
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
                 viewModel = appViewModel,
+                onBack = { navController.popBackStack() },
                 onListReady = {
                     navController.navigate(Routes.HOME) {
                         popUpTo(Routes.ONBOARDING) { inclusive = true }
@@ -87,7 +86,7 @@ fun AppNavGraph(
         composable(Routes.STUDENT_LIST) {
             StudentListScreen(
                 viewModel = appViewModel,
-                hapticsEnabled = hapticsEnabled,
+                hapticsEnabled = settings.hapticsEnabled,
                 onStudentClick = { name ->
                     navController.navigate(Routes.recording(name))
                 },
@@ -99,7 +98,7 @@ fun AppNavGraph(
         composable(Routes.EDIT_LIST) {
             EditListScreen(
                 viewModel = appViewModel,
-                hapticsEnabled = hapticsEnabled,
+                hapticsEnabled = settings.hapticsEnabled,
                 onBack = { navController.popBackStack() }
             )
         }
@@ -116,10 +115,13 @@ fun AppNavGraph(
             CameraScreen(
                 studentName = "Miscellaneous",
                 isMiscellaneous = true,
-                fasterShooting = fasterShooting,
-                hapticsEnabled = hapticsEnabled,
-                defaultFlash = defaultFlash,
-                defaultLens = defaultLens,
+                fasterShooting = settings.fasterShooting,
+                hapticsEnabled = settings.hapticsEnabled,
+                defaultFlash = settings.flashMode,
+                defaultLens = settings.cameraLens,
+                volumeShutterEnabled = settings.volumeShutter,
+                jpegQuality = settings.jpegQuality,
+                lowStorageMb = settings.lowStorageMb,
                 onFlashChanged = { flash ->
                     scope.launch { settingsRepo.setFlashMode(flash) }
                 },
@@ -143,7 +145,11 @@ fun AppNavGraph(
                 studentIndex = index,
                 totalStudents = total,
                 appViewModel = appViewModel,
-                hapticsEnabled = hapticsEnabled,
+                hapticsEnabled = settings.hapticsEnabled,
+                autoAdvanceEnabled = settings.autoAdvanceEnabled,
+                autoAdvanceDelaySeconds = settings.autoAdvanceDelaySeconds,
+                emailDomains = settings.emailDomains,
+                lowStorageMb = settings.lowStorageMb,
                 onBack = { navController.popBackStack() },
                 onJumpToStudent = { target ->
                     navController.navigate(Routes.recording(target)) {
@@ -173,10 +179,13 @@ fun AppNavGraph(
             CameraScreen(
                 studentName = name,
                 isMiscellaneous = false,
-                fasterShooting = fasterShooting,
-                hapticsEnabled = hapticsEnabled,
-                defaultFlash = defaultFlash,
-                defaultLens = defaultLens,
+                fasterShooting = settings.fasterShooting,
+                hapticsEnabled = settings.hapticsEnabled,
+                defaultFlash = settings.flashMode,
+                defaultLens = settings.cameraLens,
+                volumeShutterEnabled = settings.volumeShutter,
+                jpegQuality = settings.jpegQuality,
+                lowStorageMb = settings.lowStorageMb,
                 onFlashChanged = { flash ->
                     scope.launch { settingsRepo.setFlashMode(flash) }
                 },

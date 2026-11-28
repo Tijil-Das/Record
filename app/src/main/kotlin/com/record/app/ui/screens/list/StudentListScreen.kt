@@ -2,26 +2,23 @@ package com.record.app.ui.screens.list
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -32,7 +29,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -44,14 +41,29 @@ import com.record.app.ui.AddStudentResult
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.StudentUiState
+import com.record.app.ui.components.AppNoticeBanner
+import com.record.app.ui.components.AppTextField
+import com.record.app.ui.components.AppTopBar
 import com.record.app.ui.components.AvatarInitials
+import com.record.app.ui.components.EmptyState
+import com.record.app.ui.components.ErrorState
+import com.record.app.ui.components.LoadingSkeleton
+import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.components.StatusIndicator
 import com.record.app.ui.components.performIfEnabled
+import com.record.app.ui.theme.Motion
+import com.record.app.ui.theme.Radius
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
+import com.record.app.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
+// Screen goal: Browse, search, filter, and reorder students, or tap one to record their details.
+// Primary action: Floating "Add student" FAB (or tapping a student row to enter recording flow).
+// Reading order: 1st search bar & status filter chips, 2nd student list rows & completion indicators, 3rd FAB.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudentListScreen(
@@ -114,6 +126,7 @@ fun StudentListScreen(
     var localStudents by remember(state.students) { mutableStateOf(state.students) }
     var orderBeforeDrag by remember { mutableStateOf<List<StudentUiState>?>(null) }
     val lazyListState = rememberLazyListState()
+    val filteredListState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         localStudents = localStudents.toMutableList().apply {
             add(to.index, removeAt(from.index))
@@ -124,23 +137,22 @@ fun StudentListScreen(
         localStudents = state.students
     }
 
+    val isScrolled = if (!isSearchOrFilterActive) lazyListState.canScrollBackward else filteredListState.canScrollBackward
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Students", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
+            AppTopBar(
+                title = "Students",
+                onBack = onBack,
+                isScrolled = isScrolled,
                 actions = {
-                    TextButton(onClick = onEditList) {
+                    TextButton(
+                        onClick = onEditList,
+                        modifier = Modifier.heightIn(min = Size.touchTarget)
+                    ) {
                         Text("Edit")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
         floatingActionButton = {
@@ -148,7 +160,7 @@ fun StudentListScreen(
                 onClick = { showAddDialog = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(Radius.lg)
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add student")
             }
@@ -156,264 +168,207 @@ fun StudentListScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        Column(
+        ResponsiveContainer(
+            maxWidth = Size.maxListWidth,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Corrupted list card
-            if (state.listCorrupted) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (state.listCorrupted) {
+                    ErrorState(
+                        title = "List file could not be read",
+                        description = "Backed up to ${state.corruptedBackupPath}",
+                        retryLabel = "Try again",
+                        onRetry = { viewModel.loadList(forceReload = true) },
+                        secondaryLabel = "Start fresh",
+                        onSecondary = { viewModel.startFresh() },
+                        modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.sm)
+                    )
+                }
+
+                if (state.orphanFolders.isNotEmpty() && !state.orphansDismissed) {
+                    val orphanCount = state.orphanFolders.size
+                    AppNoticeBanner(
+                        message = "$orphanCount recorded ${if (orphanCount == 1) "folder is" else "folders are"} not in your list. Add them?",
+                        actionLabel = "Add",
+                        onAction = { viewModel.appendOrphans(state.orphanFolders) },
+                        onDismiss = { viewModel.dismissOrphans() },
+                        modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs)
+                    )
+                }
+
+                // Sticky search bar
+                AppTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = "Search students",
+                    leadingIcon = Icons.Rounded.Search,
+                    clearContentDescription = "Clear search",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (filteredStudents.size == 1) {
+                            onStudentClick(filteredStudents.first().name)
+                        }
+                    }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            "Your list.json file is corrupted.",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            "Backed up to ${state.corruptedBackupPath}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { viewModel.loadList(forceReload = true) }) {
-                                Text("Try again")
-                            }
-                            Button(onClick = { viewModel.startFresh() }) {
-                                Text("Start fresh")
-                            }
-                        }
-                    }
-                }
-            }
+                        .padding(horizontal = Space.lg, vertical = Space.sm)
+                )
 
-            // Orphan banner
-            if (state.orphanFolders.isNotEmpty() && !state.orphansDismissed) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                // Horizontally scrollable filter chips so text never wraps or clips
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = Space.lg, vertical = Space.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${state.orphanFolders.size} recorded ${if (state.orphanFolders.size == 1) "folder is" else "folders are"} not in your list. Add them?",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { viewModel.appendOrphans(state.orphanFolders) }) {
-                            Text("Add", style = MaterialTheme.typography.labelSmall)
-                        }
-                        IconButton(onClick = { viewModel.dismissOrphans() }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-                        }
-                    }
+                    FilterChipButton(
+                        label = "All (${state.students.size})",
+                        selected = filterChip == FilterChip.All,
+                        onClick = { filterChip = FilterChip.All }
+                    )
+                    FilterChipButton(
+                        label = "Not done (${state.students.count { it.status != StudentStatus.Done }})",
+                        selected = filterChip == FilterChip.NotDone,
+                        onClick = { filterChip = FilterChip.NotDone }
+                    )
+                    FilterChipButton(
+                        label = "Done (${state.students.count { it.status == StudentStatus.Done }})",
+                        selected = filterChip == FilterChip.Done,
+                        onClick = { filterChip = FilterChip.Done }
+                    )
                 }
-            }
 
-            // Sticky search bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("Search students") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    if (filteredStudents.size == 1) {
-                        onStudentClick(filteredStudents.first().name)
-                    }
-                }),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary
-                )
-            )
+                if (isSearchOrFilterActive && filteredStudents.isNotEmpty()) {
+                    Text(
+                        text = "Clear search and filters to reorder",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs)
+                    )
+                }
 
-            // Filter chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChipButton(
-                    label = "All (${state.students.size})",
-                    selected = filterChip == FilterChip.All,
-                    onClick = { filterChip = FilterChip.All }
-                )
-                FilterChipButton(
-                    label = "Not done (${state.students.count { it.status != StudentStatus.Done }})",
-                    selected = filterChip == FilterChip.NotDone,
-                    onClick = { filterChip = FilterChip.NotDone }
-                )
-                FilterChipButton(
-                    label = "Done (${state.students.count { it.status == StudentStatus.Done }})",
-                    selected = filterChip == FilterChip.Done,
-                    onClick = { filterChip = FilterChip.Done }
-                )
-            }
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = { viewModel.loadList(forceReload = true, isPullToRefresh = true) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (state.isLoading && state.students.isEmpty()) {
+                        LoadingSkeleton()
+                    } else if (state.students.isEmpty()) {
+                        EmptyState(
+                            iconPainter = painterResource(R.drawable.ic_list),
+                            title = "No students yet",
+                            description = "Add your first student to start recording details.",
+                            actionLabel = "Add student",
+                            onAction = { showAddDialog = true }
+                        )
+                    } else if (isSearchOrFilterActive && filteredStudents.isEmpty()) {
+                        val candidate = NameNormalizer.normalizeForDisplay(searchQuery)
+                        val existingNames = state.students.map { it.name }
+                        val canAddFromSearch = searchQuery.isNotBlank() &&
+                            candidate.length <= 80 &&
+                            !DuplicateChecker.isDuplicate(candidate, existingNames) &&
+                            !DuplicateChecker.wouldCollideFolder(candidate, existingNames)
 
-            if (isSearchOrFilterActive && filteredStudents.isNotEmpty()) {
-                Text(
-                    text = "Clear search and filters to reorder",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-
-            PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = { viewModel.loadList(forceReload = true, isPullToRefresh = true) },
-                modifier = Modifier.weight(1f)
-            ) {
-                if (state.isLoading && state.students.isEmpty()) {
-                    // Skeleton placeholder rows
-                    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                        repeat(8) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().height(64.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .height(16.dp)
-                                        .fillMaxWidth(0.55f)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                )
-                            }
-                        }
-                    }
-                } else if (isSearchOrFilterActive && filteredStudents.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            if (searchQuery.isNotEmpty()) "No match for \"${searchQuery.trim()}\""
+                        EmptyState(
+                            icon = Icons.Rounded.Search,
+                            title = if (searchQuery.isNotEmpty()) "No match for \"${searchQuery.trim()}\""
                             else "No students in this filter",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (searchQuery.isNotBlank()) {
-                            val candidate = NameNormalizer.normalizeForDisplay(searchQuery)
-                            val exists = DuplicateChecker.isDuplicate(candidate, state.students.map { it.name }) ||
-                                DuplicateChecker.wouldCollideFolder(candidate, state.students.map { it.name })
-                            if (!exists && candidate.length <= 80) {
-                                Spacer(Modifier.height(12.dp))
-                                OutlinedButton(onClick = {
-                                    viewModel.addStudent(candidate)
-                                    searchQuery = ""
-                                }) {
-                                    Text("Add \"$candidate\" to the list")
+                            description = if (canAddFromSearch) "Add this name directly to your list."
+                            else "Try another search or reset the filter.",
+                            actionLabel = when {
+                                canAddFromSearch -> "Add \"$candidate\""
+                                filterChip != FilterChip.All -> "Show all"
+                                else -> null
+                            },
+                            onAction = when {
+                                canAddFromSearch -> {
+                                    {
+                                        viewModel.addStudent(candidate)
+                                        searchQuery = ""
+                                    }
                                 }
+                                filterChip != FilterChip.All -> {
+                                    { filterChip = FilterChip.All }
+                                }
+                                else -> null
                             }
-                        }
-                    }
-                } else if (!isSearchOrFilterActive) {
-                    LazyColumn(
-                        state = lazyListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 88.dp)
-                    ) {
-                        itemsIndexed(localStudents, key = { _, s -> s.name }) { index, student ->
-                            ReorderableItem(reorderState, key = student.name) { isDragging ->
-                                StudentRow(
-                                    student = student,
-                                    searchQuery = "",
-                                    isDraggable = true,
-                                    isDragging = isDragging,
-                                    onDragHandle = Modifier.draggableHandle(
-                                        onDragStarted = {
-                                            orderBeforeDrag = localStudents
-                                            haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
-                                        },
-                                        onDragStopped = {
-                                            haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.TextHandleMove)
-                                            val prev = orderBeforeDrag
-                                            orderBeforeDrag = null
-                                            if (prev != null && prev != localStudents) {
-                                                viewModel.reorderStudents(localStudents)
-                                                scope.launch {
-                                                    val res = snackbarHostState.showSnackbar(
-                                                        "List reordered",
-                                                        actionLabel = "Undo",
-                                                        duration = SnackbarDuration.Short
-                                                    )
-                                                    if (res == SnackbarResult.ActionPerformed) {
-                                                        localStudents = prev
-                                                        viewModel.reorderStudents(prev)
+                        )
+                    } else if (!isSearchOrFilterActive) {
+                        LazyColumn(
+                            state = lazyListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = Space.xxxl + Space.xxxl)
+                        ) {
+                            itemsIndexed(localStudents, key = { _, s -> s.name }) { index, student ->
+                                ReorderableItem(reorderState, key = student.name) { isDragging ->
+                                    StudentRow(
+                                        student = student,
+                                        searchQuery = "",
+                                        isDraggable = true,
+                                        isDragging = isDragging,
+                                        onDragHandle = Modifier.draggableHandle(
+                                            onDragStarted = {
+                                                orderBeforeDrag = localStudents
+                                                haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
+                                            },
+                                            onDragStopped = {
+                                                haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.TextHandleMove)
+                                                val prev = orderBeforeDrag
+                                                orderBeforeDrag = null
+                                                if (prev != null && prev != localStudents) {
+                                                    viewModel.reorderStudents(localStudents)
+                                                    scope.launch {
+                                                        val res = snackbarHostState.showSnackbar(
+                                                            "List reordered",
+                                                            actionLabel = "Undo",
+                                                            duration = SnackbarDuration.Short
+                                                        )
+                                                        if (res == SnackbarResult.ActionPerformed) {
+                                                            localStudents = prev
+                                                            viewModel.reorderStudents(prev)
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
-                                    ),
-                                    onClick = { onStudentClick(student.name) }
-                                )
-                                if (index < localStudents.size - 1) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 72.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant,
-                                        thickness = 0.5.dp
+                                        ),
+                                        onClick = { onStudentClick(student.name) }
                                     )
+                                    if (index < localStudents.size - 1) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = Size.avatarMedium + Space.lg + Space.md),
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            thickness = Size.divider
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 88.dp)
-                    ) {
-                        itemsIndexed(filteredStudents, key = { _, s -> s.name }) { index, student ->
-                            StudentRow(
-                                student = student,
-                                searchQuery = searchQuery,
-                                isDraggable = false,
-                                isDragging = false,
-                                onDragHandle = Modifier,
-                                onClick = { onStudentClick(student.name) }
-                            )
-                            if (index < filteredStudents.size - 1) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 72.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                    thickness = 0.5.dp
+                    } else {
+                        LazyColumn(
+                            state = filteredListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = Space.xxxl + Space.xxxl)
+                        ) {
+                            itemsIndexed(filteredStudents, key = { _, s -> s.name }) { index, student ->
+                                StudentRow(
+                                    student = student,
+                                    searchQuery = searchQuery,
+                                    isDraggable = false,
+                                    isDragging = false,
+                                    onDragHandle = Modifier,
+                                    onClick = { onStudentClick(student.name) }
                                 )
+                                if (index < filteredStudents.size - 1) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = Size.avatarMedium + Space.lg + Space.md),
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        thickness = Size.divider
+                                    )
+                                }
                             }
                         }
                     }
@@ -447,7 +402,14 @@ private fun FilterChipButton(label: String, selected: Boolean, onClick: () -> Un
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")) },
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.tabular(),
+                maxLines = 1,
+                softWrap = false
+            )
+        },
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -464,56 +426,70 @@ private fun StudentRow(
     onDragHandle: Modifier,
     onClick: () -> Unit
 ) {
-    val surfaceColor = if (isDragging)
-        MaterialTheme.colorScheme.surfaceVariant
-    else
+    val highlightBg = MaterialTheme.colorScheme.primaryContainer
+    val surfaceColor = if (isDragging) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
         Color.Transparent
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(surfaceColor)
             .clickable { onClick() }
-            .padding(horizontal = 16.dp)
-            .heightIn(min = 64.dp),
+            .padding(
+                start = Space.lg,
+                end = if (isDraggable) Space.xs else Space.lg
+            )
+            .heightIn(min = Size.listRowMinHeight),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AvatarInitials(name = student.name, size = 44.dp)
-        Spacer(Modifier.width(12.dp))
+        AvatarInitials(name = student.name, size = Size.avatarMedium)
+        Spacer(Modifier.width(Space.md))
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = 12.dp)
+                .padding(vertical = Space.md)
         ) {
             val displayName = if (searchQuery.isNotEmpty()) {
-                highlightText(student.name, searchQuery)
+                highlightText(student.name, searchQuery, highlightBg)
             } else {
                 AnnotatedString(student.name)
             }
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             val summary = buildSummary(student)
             if (summary.isNotEmpty()) {
+                Spacer(Modifier.height(Space.xs))
                 Text(
                     text = summary,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(Space.sm))
         StatusIndicator(status = student.status)
         if (isDraggable) {
-            Spacer(Modifier.width(12.dp))
-            Icon(
-                painter = painterResource(R.drawable.ic_drag_handle),
-                contentDescription = "Reorder ${student.name}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                modifier = onDragHandle.size(24.dp)
-            )
+            Box(
+                modifier = onDragHandle.size(Size.touchTarget),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_drag_handle),
+                    contentDescription = "Reorder ${student.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(Size.icon)
+                )
+            }
         }
     }
 }
@@ -531,7 +507,7 @@ private fun QuickAddStudentDialog(
     var similar by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(name) {
-        delay(150)
+        delay(Motion.DebounceMs)
         val trimmed = NameNormalizer.normalizeForDisplay(name)
         if (trimmed.isBlank()) {
             error = null
@@ -562,22 +538,17 @@ private fun QuickAddStudentDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(Radius.xxl),
         title = { Text("Add student") },
         text = {
-            Column {
-                OutlinedTextField(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AppTextField(
                     value = name,
                     onValueChange = { if (it.length <= 80) name = it },
-                    label = { Text("Student name") },
-                    isError = error != null,
-                    supportingText = {
-                        when {
-                            error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
-                            similar != null -> Text(similar!!, color = MaterialTheme.colorScheme.tertiary)
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    label = "Student name",
+                    errorText = error,
+                    warningText = similar,
+                    clearContentDescription = "Clear name",
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words,
                         imeAction = ImeAction.Done
@@ -587,8 +558,16 @@ private fun QuickAddStudentDialog(
                     })
                 )
                 duplicateMatch?.let { match ->
-                    TextButton(onClick = { onGoTo(match) }) {
-                        Text("Go to $match")
+                    Spacer(Modifier.height(Space.xs))
+                    TextButton(
+                        onClick = { onGoTo(match) },
+                        modifier = Modifier.heightIn(min = Size.touchTarget)
+                    ) {
+                        Text(
+                            text = "Go to $match",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -613,7 +592,7 @@ private fun buildSummary(student: StudentUiState): String {
     return parts.joinToString(" · ")
 }
 
-private fun highlightText(text: String, query: String): AnnotatedString {
+private fun highlightText(text: String, query: String, highlightColor: Color): AnnotatedString {
     if (query.isBlank()) return AnnotatedString(text)
     val lowerText = text.lowercase()
     val lowerQuery = query.lowercase().trim()
@@ -623,7 +602,7 @@ private fun highlightText(text: String, query: String): AnnotatedString {
         append(text)
         addStyle(
             SpanStyle(
-                background = Color(0xFF0E6B63).copy(alpha = 0.18f),
+                background = highlightColor,
                 fontWeight = FontWeight.SemiBold
             ),
             start, start + lowerQuery.length

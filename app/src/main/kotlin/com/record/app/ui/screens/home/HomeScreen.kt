@@ -7,11 +7,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,9 +21,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -31,12 +32,27 @@ import com.record.app.R
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.StudentUiState
+import com.record.app.ui.components.AdaptiveButtonPair
+import com.record.app.ui.components.AppCard
+import com.record.app.ui.components.AppNoticeBanner
+import com.record.app.ui.components.AppOutlinedButton
+import com.record.app.ui.components.AppPrimaryButton
+import com.record.app.ui.components.AppTopBar
 import com.record.app.ui.components.AvatarInitials
 import com.record.app.ui.components.ErrorAlertDialog
+import com.record.app.ui.components.ErrorState
+import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.components.StudentPickerBottomSheet
 import com.record.app.ui.components.areAnimationsReduced
+import com.record.app.ui.theme.Motion
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
+import com.record.app.ui.theme.tabular
 import kotlinx.coroutines.launch
 
+// Screen goal: Check overall recording progress and immediately start or resume the next student.
+// Primary action: Single filled bottom CTA ("Start with <Name>", "Create your list", or "Review student list").
+// Reading order: 1st progress ring & recorded count, 2nd next-up student card, 3rd bottom actions.
 @Composable
 fun HomeScreen(
     viewModel: AppViewModel,
@@ -52,6 +68,7 @@ fun HomeScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
 
     var showPickerSheet by remember { mutableStateOf(false) }
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
@@ -105,221 +122,220 @@ fun HomeScreen(
     val allDone = totalCount > 0 && doneCount == totalCount
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Top bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Record",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Row {
-                    IconButton(onClick = onStudentList) {
+        topBar = {
+            AppTopBar(
+                title = "Record",
+                isScrolled = scrollState.value > 0,
+                actions = {
+                    IconButton(
+                        onClick = onStudentList,
+                        modifier = Modifier.size(Size.touchTarget)
+                    ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_list),
                             contentDescription = "Student list",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = onSettings) {
+                    IconButton(
+                        onClick = onSettings,
+                        modifier = Modifier.size(Size.touchTarget)
+                    ) {
                         Icon(
-                            Icons.Rounded.Settings,
+                            imageVector = Icons.Rounded.Settings,
                             contentDescription = "Settings",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-            }
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { padding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            val minBodyHeight = maxHeight
+            val horizontalMargin = if (maxWidth >= Size.maxContentWidth) Space.xl else Space.lg
 
-            // Corrupted list warning
-            if (state.listCorrupted) {
-                CorruptedListCard(
-                    backupPath = state.corruptedBackupPath,
-                    onStartFresh = { viewModel.startFresh() },
-                    onTryAgain = { viewModel.loadList(forceReload = true) }
-                )
-            }
-
-            // Orphan banner
-            if (state.orphanFolders.isNotEmpty() && !state.orphansDismissed) {
-                OrphanBanner(
-                    count = state.orphanFolders.size,
-                    onAdd = { viewModel.appendOrphans(state.orphanFolders) },
-                    onDismiss = { viewModel.dismissOrphans() }
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            // Main center section
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (!state.isInitialized) {
-                    Text(
-                        text = "Welcome to Record",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Set up storage and create your student list to begin.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                } else if (state.isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(36.dp))
-                } else if (totalCount > 0) {
-                    ProgressRing(
-                        done = doneCount,
-                        total = totalCount,
-                        reduceMotion = areAnimationsReduced(context)
-                    )
-                    Spacer(Modifier.height(24.dp))
-                    Text(
-                        text = if (allDone) "All $totalCount recorded" else "$doneCount of $totalCount recorded",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = if (allDone) "Every student is complete" else "${totalCount - doneCount} remaining",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Text(
-                        text = "No list yet",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Create your student list to get started.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-
-                // Next student card
-                if (state.isInitialized && nextStudent != null && !allDone) {
-                    Spacer(Modifier.height(24.dp))
-                    NextStudentCard(student = nextStudent)
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            // Bottom action buttons
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .verticalScroll(scrollState)
+                    .heightIn(min = minBodyHeight)
+                    .padding(horizontal = horizontalMargin),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Button(
-                    onClick = {
-                        when {
-                            !state.isInitialized -> {
-                                viewModel.initializeFirstRunStorage()
-                                onCreateList()
-                            }
-                            totalCount == 0 -> onCreateList()
-                            allDone -> onStudentList()
-                            nextStudent != null -> onStartRecording(nextStudent.name)
-                            else -> onStudentList()
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    if (!state.isInitialized || totalCount == 0) {
-                        Text("Create your list", style = MaterialTheme.typography.labelLarge)
-                    } else if (allDone) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("All done. Review list", style = MaterialTheme.typography.labelLarge)
-                    } else if (nextStudent != null) {
-                        Text(
-                            "Start with ${nextStudent.name}",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
-                    }
-                }
-
-                if (state.isInitialized && totalCount > 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = Space.sm),
+                        verticalArrangement = Arrangement.spacedBy(Space.sm)
                     ) {
-                        OutlinedButton(
-                            onClick = { showPickerSheet = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Pick another", style = MaterialTheme.typography.labelMedium)
+                        if (state.listCorrupted) {
+                            ErrorState(
+                                title = "List file could not be read",
+                                description = "A backup was saved to ${state.corruptedBackupPath}.",
+                                retryLabel = "Try again",
+                                onRetry = { viewModel.loadList(forceReload = true) },
+                                secondaryLabel = "Start fresh",
+                                onSecondary = { viewModel.startFresh() }
+                            )
                         }
-                        OutlinedButton(
-                            onClick = onEditList,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Edit list", style = MaterialTheme.typography.labelMedium)
+
+                        if (state.orphanFolders.isNotEmpty() && !state.orphansDismissed) {
+                            val orphanCount = state.orphanFolders.size
+                            AppNoticeBanner(
+                                message = "$orphanCount recorded ${if (orphanCount == 1) "folder is" else "folders are"} not in your list. Add them?",
+                                actionLabel = "Add",
+                                onAction = { viewModel.appendOrphans(state.orphanFolders) },
+                                onDismiss = { viewModel.dismissOrphans() }
+                            )
                         }
                     }
                 }
 
-                // Miscellaneous school photos & videos
-                OutlinedButton(
-                    onClick = {
+                ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = Space.xl),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         if (!state.isInitialized) {
-                            viewModel.initializeFirstRunStorage()
+                            Text(
+                                text = "Set up your list",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(Space.sm))
+                            Text(
+                                text = "Initialize local storage and add students to start collecting contacts and photos.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        } else if (state.isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(Size.avatarSmall))
+                        } else if (totalCount > 0) {
+                            ProgressRing(
+                                done = doneCount,
+                                total = totalCount,
+                                reduceMotion = areAnimationsReduced(context)
+                            )
+                            Spacer(Modifier.height(Space.xl))
+                            Text(
+                                text = if (allDone) "All $totalCount recorded" else "$doneCount of $totalCount recorded",
+                                style = MaterialTheme.typography.headlineMedium.tabular(),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(Space.xs))
+                            Text(
+                                text = if (allDone) "Every student is complete" else "${totalCount - doneCount} remaining",
+                                style = MaterialTheme.typography.bodyMedium.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            Text(
+                                text = "No student list yet",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(Space.sm))
+                            Text(
+                                text = "Create your student list to begin recording details.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
                         }
-                        onMiscellaneous()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_photo_camera),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Miscellaneous (School media)", style = MaterialTheme.typography.labelMedium)
+
+                        if (state.isInitialized && nextStudent != null && !allDone) {
+                            Spacer(Modifier.height(Space.xl))
+                            NextStudentCard(
+                                student = nextStudent,
+                                onClick = { onStartRecording(nextStudent.name) }
+                            )
+                        }
+                    }
+                }
+
+                ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = Space.xl),
+                        verticalArrangement = Arrangement.spacedBy(Space.md)
+                    ) {
+                        val primaryText = when {
+                            !state.isInitialized || totalCount == 0 -> "Create your list"
+                            allDone -> "Review student list"
+                            nextStudent != null -> "Start with ${nextStudent.name}"
+                            else -> "Open student list"
+                        }
+                        AppPrimaryButton(
+                            text = primaryText,
+                            onClick = {
+                                when {
+                                    !state.isInitialized -> {
+                                        viewModel.initializeFirstRunStorage()
+                                        onCreateList()
+                                    }
+                                    totalCount == 0 -> onCreateList()
+                                    allDone -> onStudentList()
+                                    nextStudent != null -> onStartRecording(nextStudent.name)
+                                    else -> onStudentList()
+                                }
+                            },
+                            trailingIcon = when {
+                                !state.isInitialized || totalCount == 0 -> null
+                                allDone -> Icons.Rounded.CheckCircle
+                                nextStudent != null -> Icons.AutoMirrored.Rounded.ArrowForward
+                                else -> null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (state.isInitialized && totalCount > 0) {
+                            AdaptiveButtonPair(
+                                first = { itemModifier ->
+                                    AppOutlinedButton(
+                                        text = "Pick student",
+                                        onClick = { showPickerSheet = true },
+                                        modifier = itemModifier
+                                    )
+                                },
+                                second = { itemModifier ->
+                                    AppOutlinedButton(
+                                        text = "Edit list",
+                                        onClick = onEditList,
+                                        modifier = itemModifier
+                                    )
+                                }
+                            )
+                        }
+
+                        AppOutlinedButton(
+                            text = "Miscellaneous media",
+                            onClick = {
+                                if (!state.isInitialized) {
+                                    viewModel.initializeFirstRunStorage()
+                                }
+                                onMiscellaneous()
+                            },
+                            leadingPainter = painterResource(R.drawable.ic_photo_camera),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
@@ -339,18 +355,20 @@ private fun ProgressRing(done: Int, total: Int, reduceMotion: Boolean) {
     val progress = if (total == 0) 0f else done.toFloat() / total.toFloat()
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 450, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else Motion.Slow, easing = FastOutSlowInEasing),
         label = "progress"
     )
     val trackColor = MaterialTheme.colorScheme.outlineVariant
     val activeColor = MaterialTheme.colorScheme.primary
 
     Box(
-        modifier = Modifier.size(140.dp),
+        modifier = Modifier
+            .size(Size.progressRing)
+            .semantics(mergeDescendants = true) { },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(140.dp)) {
-            val stroke = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = Stroke(width = Size.progressStroke.toPx(), cap = StrokeCap.Round)
             drawArc(
                 color = trackColor,
                 startAngle = -90f,
@@ -366,111 +384,67 @@ private fun ProgressRing(done: Int, total: Int, reduceMotion: Boolean) {
                 style = stroke
             )
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.padding(horizontal = Space.xl),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Text(
                 text = done.toString(),
-                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+                style = MaterialTheme.typography.headlineMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.SemiBold
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "of $total",
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 @Composable
-private fun NextStudentCard(student: StudentUiState) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+private fun NextStudentCard(
+    student: StudentUiState,
+    onClick: () -> Unit
+) {
+    AppCard(onClick = onClick) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AvatarInitials(name = student.name, size = 48.dp)
-            Spacer(Modifier.width(12.dp))
-            Column {
+            AvatarInitials(name = student.name, size = Size.avatarLarge)
+            Spacer(Modifier.width(Space.md))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Next up",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
+                Spacer(Modifier.height(Space.xs))
                 Text(
                     text = student.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun OrphanBanner(count: Int, onAdd: () -> Unit, onDismiss: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "$count recorded ${if (count == 1) "folder is" else "folders are"} not in your list. Add them?",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.weight(1f)
+            Spacer(Modifier.width(Space.sm))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = "Start ${student.name}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(Size.iconSmall)
             )
-            TextButton(onClick = onAdd) {
-                Text("Add", style = MaterialTheme.typography.labelSmall)
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun CorruptedListCard(
-    backupPath: String,
-    onStartFresh: () -> Unit,
-    onTryAgain: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Your list.json file could not be read.",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.error
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "A backup was saved to $backupPath.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onTryAgain) { Text("Try again") }
-                Button(onClick = onStartFresh) { Text("Start fresh") }
-            }
         }
     }
 }

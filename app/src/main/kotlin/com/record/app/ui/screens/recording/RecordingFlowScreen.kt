@@ -11,12 +11,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -39,6 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -48,20 +54,38 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.record.app.R
 import com.record.app.data.FileRepository
+import com.record.app.data.SettingsRepository
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
+import com.record.app.ui.components.AppNoticeBanner
+import com.record.app.ui.components.AppPrimaryButton
+import com.record.app.ui.components.AppSecondaryButton
+import com.record.app.ui.components.AppTextField
+import com.record.app.ui.components.AppTopBar
 import com.record.app.ui.components.AvatarInitials
+import com.record.app.ui.components.EmptyState
 import com.record.app.ui.components.PhotoViewerDialog
+import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.components.StudentPickerBottomSheet
 import com.record.app.ui.components.areAnimationsReduced
 import com.record.app.ui.components.performIfEnabled
+import com.record.app.ui.theme.CameraColors
+import com.record.app.ui.theme.Elevation
+import com.record.app.ui.theme.Motion
+import com.record.app.ui.theme.Radius
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
+import com.record.app.ui.theme.semanticColors
+import com.record.app.ui.theme.tabular
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+// Screen goal: Collect mobile, email, photos, and optional notes for the active student step by step.
+// Primary action: Thumb-zone "Next" / "Skip" / "Finish" button in the bottom bar.
+// Reading order: 1st student name & step bar, 2nd current step input or photo grid, 3rd Back / Next bar.
 @Composable
 fun RecordingFlowScreen(
     studentName: String,
@@ -69,6 +93,10 @@ fun RecordingFlowScreen(
     totalStudents: Int,
     appViewModel: AppViewModel,
     hapticsEnabled: Boolean = true,
+    autoAdvanceEnabled: Boolean = true,
+    autoAdvanceDelaySeconds: Int = 3,
+    emailDomains: List<String> = SettingsRepository.DEFAULT_EMAIL_DOMAINS,
+    lowStorageMb: Int = 200,
     onBack: () -> Unit,
     onJumpToStudent: (String) -> Unit,
     onGoToList: () -> Unit,
@@ -115,7 +143,7 @@ fun RecordingFlowScreen(
 
     // Autosave while typing (debounced)
     LaunchedEffect(state.mobile, state.email, state.notes) {
-        delay(700)
+        delay(Motion.AutosaveDebounceMs)
         if (!state.isLoading) {
             viewModel.saveCurrentData()
         }
@@ -155,112 +183,118 @@ fun RecordingFlowScreen(
     if (showAllDoneCelebration) {
         val total = listState.students.size
         Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
-            Column(
+            ResponsiveContainer(
+                maxWidth = Size.maxContentWidth,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                AnimatedCheckMark(reduceMotion = areAnimationsReduced(context))
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    text = "All $total recorded",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Every student in your list is marked complete.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(32.dp))
-                Button(
-                    onClick = onGoToList,
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(12.dp)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(Space.xl),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Go to list", style = MaterialTheme.typography.labelLarge)
+                    AnimatedCheckMark(reduceMotion = areAnimationsReduced(context))
+                    Spacer(Modifier.height(Space.xl))
+                    Text(
+                        text = "All $total recorded",
+                        style = MaterialTheme.typography.displaySmall.tabular(),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(Space.sm))
+                    Text(
+                        text = "Every student in your list is marked complete.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(Space.xxl))
+                    AppPrimaryButton(
+                        text = "Go to list",
+                        onClick = onGoToList,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
         return
     }
 
+    val subTitle = remember(studentIndex, totalStudents, state.lastSavedDisplay) {
+        buildString {
+            append("Student ${studentIndex + 1} of $totalStudents")
+            if (state.lastSavedDisplay.isNotEmpty()) {
+                append(" · Saved ${state.lastSavedDisplay}")
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                studentName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            val sub = buildString {
-                                append("Student ${studentIndex + 1} of $totalStudents")
-                                if (state.lastSavedDisplay.isNotEmpty()) {
-                                    append(" · Saved ${state.lastSavedDisplay}")
-                                }
-                            }
-                            Text(
-                                sub,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        AvatarInitials(
-                            name = studentName,
-                            size = 36.dp,
-                            modifier = Modifier.padding(start = 12.dp)
-                        )
+                AppTopBar(
+                    title = studentName,
+                    subtitle = subTitle,
+                    onBack = { handleBackPress() },
+                    leading = {
+                        AvatarInitials(name = studentName, size = Size.avatarSmall)
                     },
                     actions = {
-                        IconButton(onClick = { showSwitcherSheet = true }) {
+                        IconButton(
+                            onClick = { showSwitcherSheet = true },
+                            modifier = Modifier.size(Size.touchTarget)
+                        ) {
                             Icon(Icons.Rounded.Search, contentDescription = "Switch student")
                         }
                         var showMenu by remember { mutableStateOf(false) }
-                        IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
-                        }
-                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Skip student") },
-                                onClick = {
-                                    showMenu = false
-                                    val next = appViewModel.nextNotDone(studentName)
-                                    if (next != null) {
-                                        onFinishNext(next.name)
-                                    } else {
-                                        onBack()
+                        Box {
+                            IconButton(
+                                onClick = { showMenu = true },
+                                modifier = Modifier.size(Size.touchTarget)
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                            }
+                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Skip student") },
+                                    onClick = {
+                                        showMenu = false
+                                        val next = appViewModel.nextNotDone(studentName)
+                                        if (next != null) {
+                                            onFinishNext(next.name)
+                                        } else {
+                                            onBack()
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
+                    }
                 )
-
-                StepProgressBar(currentStep = state.currentStep)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+                ResponsiveContainer(maxWidth = Size.maxListWidth) {
+                    StepProgressBar(currentStep = state.currentStep)
+                }
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    thickness = Size.divider
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (state.isLoading) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
                 CircularProgressIndicator()
             }
             return@Scaffold
@@ -274,24 +308,16 @@ fun RecordingFlowScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 // Pending auto-advance banner with Stay here option
                 pendingAutoAdvanceNext?.let { nextName ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Saved $studentName. Next: $nextName",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { pendingAutoAdvanceNext = null }) {
-                                Text("Stay here")
-                            }
-                        }
+                    ResponsiveContainer(maxWidth = Size.maxListWidth) {
+                        AppNoticeBanner(
+                            message = "Saved $studentName. Next: $nextName",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            icon = null,
+                            actionLabel = "Stay here",
+                            onAction = { pendingAutoAdvanceNext = null },
+                            modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.sm)
+                        )
                     }
                 }
 
@@ -303,11 +329,11 @@ fun RecordingFlowScreen(
                             if (reduceMotion) {
                                 EnterTransition.None togetherWith ExitTransition.None
                             } else if (targetState.ordinal > initialState.ordinal) {
-                                slideInHorizontally { it / 2 } + fadeIn(tween(180)) togetherWith
-                                    slideOutHorizontally { -it / 2 } + fadeOut(tween(180))
+                                slideInHorizontally { it / 2 } + fadeIn(tween(Motion.Fast)) togetherWith
+                                    slideOutHorizontally { -it / 2 } + fadeOut(tween(Motion.Fast))
                             } else {
-                                slideInHorizontally { -it / 2 } + fadeIn(tween(180)) togetherWith
-                                    slideOutHorizontally { it / 2 } + fadeOut(tween(180))
+                                slideInHorizontally { -it / 2 } + fadeIn(tween(Motion.Fast)) togetherWith
+                                    slideOutHorizontally { it / 2 } + fadeOut(tween(Motion.Fast))
                             }
                         },
                         label = "step"
@@ -322,6 +348,7 @@ fun RecordingFlowScreen(
                             RecordingStep.Email -> EmailStep(
                                 value = state.email,
                                 duplicateOwner = appViewModel.duplicateEmailOwner(state.email, studentName),
+                                emailDomains = emailDomains,
                                 onValueChange = { viewModel.setEmail(it) },
                                 onNext = { goNextStep() }
                             )
@@ -331,7 +358,7 @@ fun RecordingFlowScreen(
                                 onOpenCamera = {
                                     scope.launch {
                                         val free = repo.getAvailableStorage()
-                                        if (free < 200L * 1024 * 1024) {
+                                        if (lowStorageMb > 0 && free < lowStorageMb.toLong() * 1024 * 1024) {
                                             lowStorageDialog = true
                                         } else {
                                             onOpenCamera(studentName)
@@ -366,70 +393,77 @@ fun RecordingFlowScreen(
                 }
 
                 // Bottom navigation bar
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .imePadding()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = { handleBackPress() }) {
-                        Text("Back")
-                    }
-                    Spacer(Modifier.weight(1f))
-
-                    val isLastStep = state.currentStep == RecordingStep.Notes
-                    val isCurrentStepEmpty = when (state.currentStep) {
-                        RecordingStep.Mobile -> state.mobile.isBlank()
-                        RecordingStep.Email -> state.email.isBlank()
-                        RecordingStep.Photos -> state.photos.isEmpty()
-                        RecordingStep.Notes -> state.notes.isBlank()
-                    }
-                    val buttonLabel = if (isLastStep) "Finish" else if (isCurrentStepEmpty) "Skip" else "Next"
-
-                    Button(
-                        onClick = {
-                            if (isLastStep) {
-                                keyboardController?.hide()
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        viewModel.finishAndSaveSync()
-                                    }
-                                    appViewModel.refreshStudent(studentName)
-                                    haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
-                                    showFinishAnimation = true
-                                    delay(550)
-                                    showFinishAnimation = false
-
-                                    val next = appViewModel.nextNotDone(studentName)
-                                    val anyRemaining = listState.students.any {
-                                        it.name != studentName && it.status != StudentStatus.Done
-                                    }
-                                    if (next != null && anyRemaining) {
-                                        pendingAutoAdvanceNext = next.name
-                                        delay(3000)
-                                        if (pendingAutoAdvanceNext == next.name) {
-                                            pendingAutoAdvanceNext = null
-                                            onFinishNext(next.name)
-                                        }
-                                    } else {
-                                        showAllDoneCelebration = true
-                                    }
-                                }
-                            } else {
-                                goNextStep()
-                            }
-                        },
-                        modifier = Modifier.height(48.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isLastStep) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-                        )
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    thickness = Size.divider
+                )
+                ResponsiveContainer(maxWidth = Size.maxListWidth) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .imePadding()
+                            .navigationBarsPadding()
+                            .padding(horizontal = Space.lg, vertical = Space.md),
+                        horizontalArrangement = Arrangement.spacedBy(Space.md),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(buttonLabel, style = MaterialTheme.typography.labelLarge)
+                        TextButton(
+                            onClick = { handleBackPress() },
+                            modifier = Modifier.heightIn(min = Size.touchTarget)
+                        ) {
+                            Text("Back")
+                        }
+                        Spacer(Modifier.weight(1f))
+
+                        val isLastStep = state.currentStep == RecordingStep.Notes
+                        val isCurrentStepEmpty = when (state.currentStep) {
+                            RecordingStep.Mobile -> state.mobile.isBlank()
+                            RecordingStep.Email -> state.email.isBlank()
+                            RecordingStep.Photos -> state.photos.isEmpty()
+                            RecordingStep.Notes -> state.notes.isBlank()
+                        }
+                        val buttonLabel = if (isLastStep) "Finish" else if (isCurrentStepEmpty) "Skip" else "Next"
+
+                        AppPrimaryButton(
+                            text = buttonLabel,
+                            minHeight = Size.buttonMinHeight,
+                            onClick = {
+                                if (isLastStep) {
+                                    keyboardController?.hide()
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            viewModel.finishAndSaveSync()
+                                        }
+                                        appViewModel.refreshStudent(studentName)
+                                        haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
+                                        showFinishAnimation = true
+                                        delay(Motion.FinishPreviewMs)
+                                        showFinishAnimation = false
+
+                                        val next = appViewModel.nextNotDone(studentName)
+                                        val anyRemaining = listState.students.any {
+                                            it.name != studentName && it.status != StudentStatus.Done
+                                        }
+                                        if (next != null && anyRemaining) {
+                                            if (autoAdvanceEnabled) {
+                                                pendingAutoAdvanceNext = next.name
+                                                delay(autoAdvanceDelaySeconds * 1000L)
+                                                if (pendingAutoAdvanceNext == next.name) {
+                                                    pendingAutoAdvanceNext = null
+                                                    onFinishNext(next.name)
+                                                }
+                                            } else {
+                                                pendingAutoAdvanceNext = next.name
+                                            }
+                                        } else {
+                                            showAllDoneCelebration = true
+                                        }
+                                    }
+                                } else {
+                                    goNextStep()
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -437,16 +471,16 @@ fun RecordingFlowScreen(
             // Finish check-mark overlay
             AnimatedVisibility(
                 visible = showFinishAnimation,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150)),
+                enter = fadeIn(tween(Motion.Fast)),
+                exit = fadeOut(tween(Motion.Fast)),
                 modifier = Modifier.align(Alignment.Center)
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 6.dp
+                    color = MaterialTheme.semanticColors.cardSurface,
+                    shadowElevation = Elevation.level3
                 ) {
-                    Box(modifier = Modifier.padding(24.dp)) {
+                    Box(modifier = Modifier.padding(Space.xl)) {
                         AnimatedCheckMark(reduceMotion = areAnimationsReduced(context))
                     }
                 }
@@ -496,8 +530,9 @@ fun RecordingFlowScreen(
     if (lowStorageDialog) {
         AlertDialog(
             onDismissRequest = { lowStorageDialog = false },
+            shape = RoundedCornerShape(Radius.xxl),
             title = { Text("Storage almost full") },
-            text = { Text("Less than 200 MB of free space remains. New photos may fail to save.") },
+            text = { Text("Less than $lowStorageMb MB of free space remains. New photos may fail to save.") },
             confirmButton = {
                 TextButton(onClick = {
                     lowStorageDialog = false
@@ -514,15 +549,15 @@ fun RecordingFlowScreen(
 @Composable
 private fun AnimatedCheckMark(reduceMotion: Boolean) {
     val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    val color = MaterialTheme.colorScheme.tertiary
+    val color = MaterialTheme.semanticColors.success
 
     LaunchedEffect(Unit) {
         if (!reduceMotion) {
-            progress.animateTo(1f, animationSpec = tween(350))
+            progress.animateTo(1f, animationSpec = tween(Motion.Slow))
         }
     }
 
-    Canvas(modifier = Modifier.size(64.dp)) {
+    Canvas(modifier = Modifier.size(Size.statusBadgeLarge)) {
         drawCircle(color = color.copy(alpha = 0.14f))
         val path = Path().apply {
             moveTo(size.width * 0.28f, size.height * 0.52f)
@@ -535,7 +570,7 @@ private fun AnimatedCheckMark(reduceMotion: Boolean) {
         drawPath(
             path = drawnPath,
             color = color,
-            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = Space.xs.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }
@@ -543,40 +578,49 @@ private fun AnimatedCheckMark(reduceMotion: Boolean) {
 @Composable
 private fun StepProgressBar(currentStep: RecordingStep) {
     val steps = RecordingStep.entries
-    Row(
+    val labels = listOf("Mobile", "Email", "Photos", "Notes")
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = Space.lg, vertical = Space.sm)
     ) {
-        steps.forEach { step ->
-            val isActive = step.ordinal <= currentStep.ordinal
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(
-                        if (isActive) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outlineVariant
-                    )
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.sm)
+        ) {
+            steps.forEach { step ->
+                val isActive = step.ordinal <= currentStep.ordinal
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(Space.xs)
+                        .clip(RoundedCornerShape(Radius.xs))
+                        .background(
+                            if (isActive) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant
+                        )
+                )
+            }
         }
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        val labels = listOf("Mobile", "Email", "Photos", "Notes")
-        labels.forEachIndexed { idx, label ->
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (idx <= currentStep.ordinal) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Spacer(Modifier.height(Space.xs))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.sm)
+        ) {
+            labels.forEachIndexed { idx, label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (idx <= currentStep.ordinal) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -597,131 +641,122 @@ private fun MobileStep(
         keyboard?.show()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-    ) {
-        Text("Mobile number", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Enter the student's mobile number.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(24.dp))
-
-        OutlinedTextField(
-            value = value,
-            onValueChange = { raw ->
-                val filtered = raw.filter { it.isDigit() || it == '+' || it == ' ' }
-                onValueChange(filtered)
-            },
-            label = { Text("Phone number") },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Phone,
-                imeAction = ImeAction.Next
-            ),
-            keyboardActions = KeyboardActions(onNext = { onNext() }),
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
+    ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(focusRequester),
-            leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
-            trailingIcon = {
-                if (value.isNotEmpty()) {
-                    IconButton(onClick = { onValueChange("") }) {
-                        Icon(Icons.Rounded.Clear, contentDescription = "Clear mobile")
-                    }
-                }
-            }
-        )
-
-        val digitCount = value.filter { it.isDigit() }.length
-        if (value.isNotBlank() && (digitCount < 7 || digitCount > 15)) {
-            Spacer(Modifier.height(6.dp))
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(Space.xl)
+        ) {
             Text(
-                "Typically 7–15 digits",
-                style = MaterialTheme.typography.bodySmall,
+                text = "Mobile number",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(Modifier.height(Space.sm))
+            Text(
+                text = "Enter the student's mobile number.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-        if (duplicateOwner != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Same number as $duplicateOwner",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFD98E04)
+            Spacer(Modifier.height(Space.xl))
+
+            val digitCount = value.filter { it.isDigit() }.length
+            val lengthHint = if (value.isNotBlank() && (digitCount < 7 || digitCount > 15)) {
+                "Typically 7–15 digits"
+            } else null
+
+            AppTextField(
+                value = value,
+                onValueChange = { raw ->
+                    val filtered = raw.filter { it.isDigit() || it == '+' || it == ' ' }
+                    onValueChange(filtered)
+                },
+                label = "Phone number",
+                leadingIcon = Icons.Rounded.Phone,
+                clearContentDescription = "Clear mobile",
+                warningText = duplicateOwner?.let { "Same number as $it" },
+                helperText = lengthHint,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(onNext = { onNext() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmailStep(
     value: String,
     duplicateOwner: String?,
+    emailDomains: List<String>,
     onValueChange: (String) -> Unit,
     onNext: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-    ) {
-        Text("Email address", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Enter the student's email address.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(24.dp))
-
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text("Email") },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Email,
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                imeAction = ImeAction.Next
-            ),
-            keyboardActions = KeyboardActions(onNext = { onNext() }),
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
-            trailingIcon = {
-                if (value.isNotEmpty()) {
-                    IconButton(onClick = { onValueChange("") }) {
-                        Icon(Icons.Rounded.Clear, contentDescription = "Clear email")
-                    }
-                }
-            }
-        )
-
-        if (duplicateOwner != null) {
-            Spacer(Modifier.height(6.dp))
+    ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(Space.xl)
+        ) {
             Text(
-                "Same email as $duplicateOwner",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFD98E04)
+                text = "Email address",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground
             )
-        }
+            Spacer(Modifier.height(Space.sm))
+            Text(
+                text = "Enter the student's email address.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(Space.xl))
 
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("@gmail.com", "@yahoo.com", "@outlook.com").forEach { domain ->
-                AssistChip(
-                    onClick = {
-                        val base = value.substringBefore("@")
-                        onValueChange(base + domain)
-                    },
-                    label = { Text(domain, style = MaterialTheme.typography.labelSmall) }
-                )
+            AppTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = "Email",
+                leadingIcon = Icons.Rounded.Email,
+                clearContentDescription = "Clear email",
+                warningText = duplicateOwner?.let { "Same email as $it" },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(onNext = { onNext() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(Space.md))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                verticalArrangement = Arrangement.spacedBy(Space.sm)
+            ) {
+                emailDomains.forEach { domain ->
+                    AssistChip(
+                        onClick = {
+                            val base = value.substringBefore("@")
+                            onValueChange(base + domain)
+                        },
+                        label = {
+                            Text(
+                                text = domain,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
             }
         }
     }
@@ -740,73 +775,102 @@ private fun PhotosStep(
 
     LaunchedEffect(Unit) { onRefresh() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
-    ) {
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Photos", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            Text(
-                "${photos.size} photo${if (photos.size == 1) "" else "s"}",
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-
-        Button(
-            onClick = onOpenCamera,
+    ResponsiveContainer(maxWidth = Size.maxListWidth) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            shape = RoundedCornerShape(12.dp)
+                .fillMaxSize()
+                .padding(horizontal = Space.lg)
         ) {
-            Icon(painter = painterResource(R.drawable.ic_photo_camera), contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Open camera", style = MaterialTheme.typography.labelLarge)
-        }
-
-        if (photos.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Spacer(Modifier.height(Space.lg))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                itemsIndexed(photos, key = { _, p -> p }) { index, photoName ->
-                    val photoFile = File(FileRepository.studentFolder(studentName), photoName)
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onPhotoClick(index) }
-                    ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(photoFile)
-                                .crossfade(true)
-                                .size(300)
-                                .build(),
-                            contentDescription = "Photo ${index + 1} of ${photos.size}",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        IconButton(
-                            onClick = { onDeletePhoto(photoName) },
+                Text(
+                    text = "Photos",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(Space.sm))
+                Text(
+                    text = "${photos.size} photo${if (photos.size == 1) "" else "s"}",
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.height(Space.lg))
+
+            AppSecondaryButton(
+                text = "Open camera",
+                onClick = onOpenCamera,
+                leadingPainter = painterResource(R.drawable.ic_photo_camera),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Size.primaryCtaMinHeight)
+            )
+
+            if (photos.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EmptyState(
+                        iconPainter = painterResource(R.drawable.ic_photo_camera),
+                        title = "No photos yet",
+                        description = "Open the camera to capture photos in one batch."
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(Space.lg))
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = Size.gridMinCell),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                    verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    contentPadding = PaddingValues(bottom = Space.lg),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    itemsIndexed(photos, key = { _, p -> p }) { index, photoName ->
+                        val photoFile = File(FileRepository.studentFolder(studentName), photoName)
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(4.dp)
-                                .size(28.dp)
-                                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(Radius.sm))
+                                .clickable { onPhotoClick(index) }
                         ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "Delete photo",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(photoFile)
+                                    .crossfade(true)
+                                    .size(300)
+                                    .build(),
+                                contentDescription = "Photo ${index + 1} of ${photos.size}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
                             )
+                            IconButton(
+                                onClick = { onDeletePhoto(photoName) },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(Size.touchTarget)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(Size.statusBadge)
+                                        .background(CameraColors.Scrim, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Delete photo",
+                                        tint = CameraColors.OnOverlay,
+                                        modifier = Modifier.size(Size.iconTiny)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -820,38 +884,39 @@ private fun NotesStep(
     value: String,
     onValueChange: (String) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-    ) {
-        Text("Notes", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Optional",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(24.dp))
-
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text("Notes (optional)") },
-            shape = RoundedCornerShape(12.dp),
+    ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(180.dp),
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences
-            ),
-            trailingIcon = {
-                if (value.isNotEmpty()) {
-                    IconButton(onClick = { onValueChange("") }) {
-                        Icon(Icons.Rounded.Clear, contentDescription = "Clear notes")
-                    }
-                }
-            }
-        )
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(Space.xl)
+        ) {
+            Text(
+                text = "Notes",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                text = "Optional",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(Space.xl))
+
+            AppTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = "Notes (optional)",
+                singleLine = false,
+                minLines = 5,
+                maxLines = 10,
+                clearContentDescription = "Clear notes",
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }

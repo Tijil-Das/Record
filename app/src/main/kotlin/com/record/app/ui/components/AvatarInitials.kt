@@ -11,45 +11,52 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.record.app.ui.theme.AvatarColors
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.semanticColors
+import kotlin.math.abs
 
 @Composable
 fun AvatarInitials(
     name: String,
-    size: Dp = 48.dp,
+    size: Dp = Size.avatarLarge,
     modifier: Modifier = Modifier
 ) {
-    val colorIndex = remember(name) {
-        name.fold(0) { acc, c -> acc + c.code } % AvatarColors.size
+    val tones = MaterialTheme.semanticColors.avatarTones
+    val colorIndex = remember(name, tones.size) {
+        abs(name.fold(0) { acc, c -> acc + c.code }) % tones.size
     }
-    val bgColor = AvatarColors[colorIndex]
+    val tone = tones[colorIndex]
     val initials = remember(name) {
-        name.trim().split(" ")
+        name.trim().split(Regex("\\s+"))
             .filter { it.isNotEmpty() }
             .take(2)
             .joinToString("") { it.first().uppercase() }
             .take(2)
             .ifEmpty { "?" }
     }
+    val textStyle = when {
+        size >= Size.avatarLarge -> MaterialTheme.typography.titleMedium
+        size >= Size.avatarMedium -> MaterialTheme.typography.titleSmall
+        else -> MaterialTheme.typography.labelLarge
+    }
 
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(bgColor.copy(alpha = 0.18f)),
+            .background(tone.container)
+            .clearAndSetSemantics { },
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = initials,
-            color = bgColor,
-            fontSize = (size.value * 0.38f).sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.sp
+            color = tone.content,
+            style = textStyle.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

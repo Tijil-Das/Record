@@ -34,8 +34,10 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -57,6 +59,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -66,8 +69,17 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.record.app.R
 import com.record.app.data.FileRepository
+import com.record.app.ui.components.AppPrimaryButton
 import com.record.app.ui.components.PhotoViewerDialog
+import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.components.performIfEnabled
+import com.record.app.ui.theme.CameraColors
+import com.record.app.ui.theme.Motion
+import com.record.app.ui.theme.Radius
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
+import com.record.app.ui.theme.semanticColors
+import com.record.app.ui.theme.tabular
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -87,6 +99,9 @@ private data class SessionMediaItem(
     val isVideo: Boolean
 )
 
+// Screen goal: Capture multiple photos (or videos in miscellaneous mode) rapidly in a single session.
+// Primary action: Oversized bottom-center shutter button (or hardware volume keys).
+// Reading order: 1st live camera preview, 2nd top student label & Done button, 3rd shutter & session strip.
 @SuppressLint("MissingPermission")
 @Composable
 fun CameraScreen(
@@ -98,6 +113,9 @@ fun CameraScreen(
     hapticsEnabled: Boolean = true,
     defaultFlash: String = "AUTO",
     defaultLens: String = "BACK",
+    volumeShutterEnabled: Boolean = true,
+    jpegQuality: Int = 100,
+    lowStorageMb: Int = 200,
     onFlashChanged: (String) -> Unit = {},
     onLensChanged: (String) -> Unit = {}
 ) {
@@ -147,40 +165,62 @@ fun CameraScreen(
             }
         }
         Box(
-            Modifier
+            modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
-                .padding(32.dp),
+                .background(CameraColors.Backdrop)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Camera access needed", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Record uses the in-app camera so you can shoot multiple photos and videos in one fast session.",
-                    color = Color.White.copy(alpha = 0.75f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(24.dp))
-                Button(onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }) {
-                    Text("Allow camera")
-                }
-                if (permissionDeniedOnce) {
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                        )
-                    }) {
-                        Text("Open app settings", color = Color.White)
+            ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(Space.xxl),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Camera access needed",
+                        color = CameraColors.OnOverlay,
+                        style = MaterialTheme.typography.titleLarge,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(Space.md))
+                    Text(
+                        text = "Record uses the in-app camera so you can shoot multiple photos and videos in one fast session.",
+                        color = CameraColors.OnOverlayMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(Space.xl))
+                    AppPrimaryButton(
+                        text = "Allow camera",
+                        onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (permissionDeniedOnce) {
+                        Spacer(Modifier.height(Space.sm))
+                        TextButton(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = Size.touchTarget)
+                        ) {
+                            Text("Open app settings", color = CameraColors.OnOverlay)
+                        }
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onBack) {
-                    Text("Go back", color = Color.White.copy(alpha = 0.7f))
+                    Spacer(Modifier.height(Space.xs))
+                    TextButton(
+                        onClick = onBack,
+                        modifier = Modifier.heightIn(min = Size.touchTarget)
+                    ) {
+                        Text("Go back", color = CameraColors.OnOverlayMuted)
+                    }
                 }
             }
         }
@@ -210,9 +250,9 @@ fun CameraScreen(
     var lowStorageWarning by remember { mutableStateOf(false) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(lowStorageMb) {
         val free = repo.getAvailableStorage()
-        lowStorageWarning = free < 200L * 1024 * 1024
+        lowStorageWarning = lowStorageMb > 0 && free < lowStorageMb.toLong() * 1024 * 1024
     }
 
     // Request mic permission once when switching to Video mode
@@ -405,15 +445,19 @@ fun CameraScreen(
     }
 
     // Wire up hardware Volume Up/Down keys
-    DisposableEffect(isVideoMode, isRecording) {
-        VolumeShutterDispatcher.onVolumeShutter = { onShutterTriggered() }
+    DisposableEffect(isVideoMode, isRecording, volumeShutterEnabled) {
+        VolumeShutterDispatcher.onVolumeShutter = if (volumeShutterEnabled) {
+            { onShutterTriggered() }
+        } else {
+            null
+        }
         onDispose { VolumeShutterDispatcher.onVolumeShutter = null }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(CameraColors.Backdrop)
     ) {
         val previewView = remember { PreviewView(context) }
         AndroidView(
@@ -421,7 +465,7 @@ fun CameraScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        LaunchedEffect(lensFacing, fasterShooting, isVideoMode) {
+        LaunchedEffect(lensFacing, fasterShooting, isVideoMode, jpegQuality) {
             try {
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                 val cameraProvider = withContext(Dispatchers.IO) { cameraProviderFuture.get() }
@@ -456,7 +500,7 @@ fun CameraScreen(
 
                     val ic = ImageCapture.Builder()
                         .setCaptureMode(captureMode)
-                        .setJpegQuality(100)
+                        .setJpegQuality(jpegQuality.coerceIn(50, 100))
                         .setResolutionSelector(
                             ResolutionSelector.Builder()
                                 .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
@@ -506,7 +550,7 @@ fun CameraScreen(
                             .build()
                         camera?.cameraControl?.startFocusAndMetering(action)
                         scope.launch {
-                            delay(2000)
+                            delay(Motion.FocusRingTimeoutMs)
                             focusRingVisible = false
                         }
                     }
@@ -524,7 +568,7 @@ fun CameraScreen(
             enter = fadeIn(),
             exit = fadeOut()
         ) {
-            val halfRingPx = with(density) { 32.dp.toPx() }
+            val halfRingPx = with(density) { (Size.cameraFocusRing / 2).toPx() }
             Box(
                 modifier = Modifier
                     .offset {
@@ -533,98 +577,144 @@ fun CameraScreen(
                             (focusRingY - halfRingPx).roundToInt()
                         )
                     }
-                    .size(64.dp)
-                    .border(2.dp, Color.White, RoundedCornerShape(10.dp))
+                    .size(Size.cameraFocusRing)
+                    .border(Size.borderThick, CameraColors.OnOverlay, RoundedCornerShape(Radius.md))
             )
         }
 
-        errorMessage?.let { msg ->
-            Snackbar(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 64.dp, start = 16.dp, end = 16.dp),
-                action = {
-                    TextButton(onClick = { errorMessage = null }) { Text("Dismiss") }
-                }
-            ) { Text(msg) }
-        }
-
-        if (lowStorageWarning) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 68.dp, start = 16.dp, end = 16.dp),
-                color = Color(0xFFD98E04),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    "Low storage (< 200 MB free). Capture may fail.",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-
-        // Top bar
+        // Top bar (student name constrained cleanly so Done button never wraps or clips)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = Space.lg, vertical = Space.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = { finishAndExit(goDone = false) },
                 modifier = Modifier
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                    .size(44.dp)
+                    .size(Size.touchTarget)
+                    .background(CameraColors.Scrim, CircleShape)
             ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = CameraColors.OnOverlay
+                )
             }
 
-            if (isRecording) {
-                val mins = recordingSeconds / 60
-                val secs = recordingSeconds % 60
-                Surface(
-                    color = Color(0xFFC93B3B),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = Space.sm),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isRecording) {
+                    val mins = recordingSeconds / 60
+                    val secs = recordingSeconds % 60
+                    Surface(
+                        color = CameraColors.RecordRed,
+                        shape = RoundedCornerShape(Radius.md)
+                    ) {
+                        Text(
+                            text = "REC %02d:%02d".format(mins, secs),
+                            color = CameraColors.OnOverlay,
+                            style = MaterialTheme.typography.labelLarge.tabular(),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = Space.md, vertical = Space.xs)
+                        )
+                    }
+                } else {
                     Text(
-                        text = "REC %02d:%02d".format(mins, secs),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        text = if (isMiscellaneous) "Miscellaneous" else studentName,
+                        color = CameraColors.OnOverlay,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .background(CameraColors.ScrimLight, RoundedCornerShape(Radius.md))
+                            .padding(horizontal = Space.md, vertical = Space.xs)
                     )
                 }
-            } else {
-                Text(
-                    if (isMiscellaneous) "Miscellaneous" else studentName,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                )
             }
 
             Button(
                 onClick = { finishAndExit(goDone = true) },
                 enabled = !isWaitingToClose,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.92f)),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                shape = RoundedCornerShape(Radius.md),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CameraColors.SurfaceChip,
+                    contentColor = CameraColors.OnSurfaceChip
+                ),
+                contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm),
+                modifier = Modifier.heightIn(min = Size.touchTarget)
             ) {
                 if (isWaitingToClose) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black, strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(Size.iconTiny),
+                        color = CameraColors.OnSurfaceChip,
+                        strokeWidth = Size.borderThick
+                    )
                 } else {
-                    Text("Done", color = Color.Black, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
+            }
+        }
+
+        // Stacked top notices & zoom badge so they never overlap each other
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = Size.topBarMinHeight + Space.md, start = Space.lg, end = Space.lg),
+            verticalArrangement = Arrangement.spacedBy(Space.sm),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            errorMessage?.let { msg ->
+                Snackbar(
+                    action = {
+                        TextButton(onClick = { errorMessage = null }) { Text("Dismiss") }
+                    }
+                ) {
+                    Text(msg, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            if (lowStorageWarning) {
+                Surface(
+                    color = MaterialTheme.semanticColors.warningContainer,
+                    shape = RoundedCornerShape(Radius.md)
+                ) {
+                    Text(
+                        text = "Low storage (< 200 MB free). Capture may fail.",
+                        modifier = Modifier.padding(horizontal = Space.md, vertical = Space.sm),
+                        color = MaterialTheme.semanticColors.onWarningContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (zoomLevel > 1.05f) {
+                Text(
+                    text = "${String.format("%.1f", zoomLevel)}x",
+                    color = CameraColors.OnOverlay,
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(CameraColors.Scrim, RoundedCornerShape(Radius.sm))
+                        .padding(horizontal = Space.md, vertical = Space.xs)
+                )
             }
         }
 
@@ -632,8 +722,8 @@ fun CameraScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(end = Space.lg),
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             if (hasFlashUnit) {
                 CameraControlButton(
@@ -672,54 +762,38 @@ fun CameraScreen(
             }
         }
 
-        // Zoom badge
-        if (zoomLevel > 1.05f) {
-            Text(
-                "${String.format("%.1f", zoomLevel)}x",
-                color = Color.White.copy(alpha = 0.9f),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 72.dp)
-                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            )
-        }
-
         // Bottom bar
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 24.dp),
+                .padding(bottom = Space.xl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (sessionItems.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = Space.lg, vertical = Space.sm),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     LazyRow(
                         modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm),
                         verticalAlignment = Alignment.Bottom
                     ) {
                         itemsIndexed(sessionItems, key = { _, item -> item.fileName }) { index, item ->
                             val isLatest = index == sessionItems.lastIndex
-                            val thumbSize = if (isLatest) 68.dp else 50.dp
+                            val thumbSize = if (isLatest) Size.cameraThumbLatest else Size.cameraThumb
                             val file = File(targetFolder, item.fileName)
                             Box(
                                 modifier = Modifier
                                     .size(thumbSize)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(Radius.sm))
                                     .border(
-                                        width = if (isLatest) 2.dp else 1.dp,
-                                        color = Color.White.copy(alpha = if (isLatest) 0.85f else 0.45f),
-                                        shape = RoundedCornerShape(8.dp)
+                                        width = if (isLatest) Size.borderThick else Size.border,
+                                        color = CameraColors.OnOverlay.copy(alpha = if (isLatest) 0.85f else 0.45f),
+                                        shape = RoundedCornerShape(Radius.sm)
                                     )
                                     .clickable {
                                         if (!item.isVideo) {
@@ -732,13 +806,13 @@ fun CameraScreen(
                                 if (item.isVideo) {
                                     VideoThumbBitmap(file = file, modifier = Modifier.fillMaxSize())
                                     Icon(
-                                        Icons.Rounded.PlayArrow,
+                                        imageVector = Icons.Rounded.PlayArrow,
                                         contentDescription = "Video",
-                                        tint = Color.White,
+                                        tint = CameraColors.OnOverlay,
                                         modifier = Modifier
                                             .align(Alignment.Center)
-                                            .size(24.dp)
-                                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                                            .size(Size.statusBadge)
+                                            .background(CameraColors.Scrim, CircleShape)
                                     )
                                 } else {
                                     AsyncImage(
@@ -755,29 +829,31 @@ fun CameraScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(Space.sm))
                     Surface(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(12.dp)
+                        color = CameraColors.Scrim,
+                        shape = RoundedCornerShape(Radius.md)
                     ) {
                         Text(
                             text = "${sessionItems.size} item${if (sessionItems.size == 1) "" else "s"}",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            color = CameraColors.OnOverlay,
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = Space.md, vertical = Space.xs)
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
             }
 
             // Photo / Video mode switch (only in Miscellaneous mode)
             if (isMiscellaneous && !isRecording) {
                 Surface(
-                    color = Color.Black.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(24.dp)
+                    color = CameraColors.Scrim,
+                    shape = CircleShape
                 ) {
-                    Row(modifier = Modifier.padding(4.dp)) {
+                    Row(modifier = Modifier.padding(Space.xs)) {
                         ModeChip(
                             label = "Photo",
                             selected = !isVideoMode,
@@ -790,18 +866,18 @@ fun CameraScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(Space.md))
             }
 
             // Shutter / Record button
             Box(
                 modifier = Modifier
-                    .size(80.dp)
+                    .size(Size.cameraShutter)
                     .scale(shutterScale)
                     .clip(CircleShape)
-                    .border(4.dp, Color.White, CircleShape)
+                    .border(Size.cameraShutterBorder, CameraColors.OnOverlay, CircleShape)
                     .background(
-                        if (isVideoMode) Color.Black.copy(alpha = 0.25f) else Color.White
+                        if (isVideoMode) CameraColors.ScrimLight else CameraColors.OnOverlay
                     )
                     .clickable { onShutterTriggered() },
                 contentAlignment = Alignment.Center
@@ -809,29 +885,29 @@ fun CameraScreen(
                 if (isVideoMode) {
                     Box(
                         modifier = Modifier
-                            .size(if (isRecording) 30.dp else 60.dp)
-                            .clip(RoundedCornerShape(if (isRecording) 6.dp else 30.dp))
-                            .background(Color(0xFFD93025))
+                            .size(if (isRecording) Space.xxl else Size.cameraShutterInner)
+                            .clip(if (isRecording) RoundedCornerShape(Radius.sm) else CircleShape)
+                            .background(CameraColors.RecordRed)
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
+                            .size(Size.cameraShutterInner)
                             .clip(CircleShape)
-                            .border(2.5.dp, Color.Black.copy(alpha = 0.14f), CircleShape)
+                            .border(Size.borderThick, CameraColors.ShutterInnerBorder, CircleShape)
                     )
                 }
             }
 
             if (pendingCaptures > 0) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(Space.md))
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 48.dp)
-                        .height(2.dp),
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.25f)
+                        .padding(horizontal = Space.xxxl)
+                        .height(Size.borderThick),
+                    color = CameraColors.OnOverlay,
+                    trackColor = CameraColors.OnOverlay.copy(alpha = 0.25f)
                 )
             }
         }
@@ -862,16 +938,20 @@ fun CameraScreen(
 @Composable
 private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
-        color = if (selected) Color.White else Color.Transparent,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.clickable { onClick() }
+        color = if (selected) CameraColors.OnOverlay else Color.Transparent,
+        shape = CircleShape,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable { onClick() }
     ) {
         Text(
             text = label,
-            color = if (selected) Color.Black else Color.White,
+            color = if (selected) CameraColors.OnSurfaceChip else CameraColors.OnOverlay,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.sm)
         )
     }
 }
@@ -900,7 +980,7 @@ private fun VideoThumbBitmap(file: File, modifier: Modifier = Modifier) {
             modifier = modifier
         )
     } else {
-        Box(modifier = modifier.background(Color.DarkGray))
+        Box(modifier = modifier.background(CameraColors.PlaceholderDark))
     }
 }
 
@@ -913,9 +993,14 @@ private fun CameraControlButton(
     IconButton(
         onClick = onClick,
         modifier = Modifier
-            .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-            .size(44.dp)
+            .size(Size.touchTarget)
+            .background(CameraColors.Scrim, CircleShape)
     ) {
-        Icon(painter = painter, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(
+            painter = painter,
+            contentDescription = contentDescription,
+            tint = CameraColors.OnOverlay,
+            modifier = Modifier.size(Size.icon)
+        )
     }
 }

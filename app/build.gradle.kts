@@ -50,6 +50,11 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            isShrinkResources = false
+            isCrunchPngs = false
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
             applicationIdSuffix = ".debug"
         }
     }

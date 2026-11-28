@@ -8,18 +8,29 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.record.app.R
+import com.record.app.ui.components.AppPrimaryButton
+import com.record.app.ui.components.ResponsiveContainer
+import com.record.app.ui.theme.Radius
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
 
+// Screen goal: Explain why Record stores plain files in shared storage and prompt for permission.
+// Primary action: Single bottom-anchored grant permission CTA ("Allow all files access" / "Allow storage access").
+// Reading order: 1st Storage access title, 2nd rationale & folder path, 3rd grant permission button.
 @Composable
 fun StoragePermissionScreen(
     onPermissionNewlyGranted: () -> Unit,
@@ -115,48 +126,76 @@ private fun PermissionRationaleContent(onGrantClick: () -> Unit) {
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = "Storage access",
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Record saves your list and student photos directly as plain files on your phone. " +
-                    "Everything stays offline and is easy to back up or move between phones.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Folder: /storage/emulated/0/Record/",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(40.dp))
-            Button(
-                onClick = onGrantClick,
+            val minHeight = maxHeight
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(12.dp)
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = minHeight)
+                    .padding(horizontal = Space.xl, vertical = Space.xl),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-                        "Allow All Files Access" else "Allow Storage Access",
-                    style = MaterialTheme.typography.labelLarge
-                )
+                Spacer(Modifier.height(Space.lg))
+
+                ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_folder_open),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(Size.iconHero)
+                        )
+                        Spacer(Modifier.height(Space.lg))
+                        Text(
+                            text = "Storage access",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(Space.md))
+                        Text(
+                            text = "Record saves your list and student photos directly as plain files on your phone. " +
+                                "Everything stays offline and is easy to move between phones.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(Space.lg))
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(Radius.sm)
+                        ) {
+                            Text(
+                                text = "/storage/emulated/0/Record/",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = Space.md, vertical = Space.sm)
+                            )
+                        }
+                    }
+                }
+
+                ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+                    AppPrimaryButton(
+                        text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                            "Allow all files access" else "Allow storage access",
+                        onClick = onGrantClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = Space.xl)
+                    )
+                }
             }
         }
     }

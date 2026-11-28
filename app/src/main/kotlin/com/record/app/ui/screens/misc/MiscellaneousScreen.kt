@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -27,13 +27,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -47,13 +45,25 @@ import coil.request.ImageRequest
 import com.record.app.R
 import com.record.app.data.FileRepository
 import com.record.app.data.MiscMediaItem
+import com.record.app.ui.components.AdaptiveButtonPair
+import com.record.app.ui.components.AppOutlinedButton
+import com.record.app.ui.components.AppPrimaryButton
+import com.record.app.ui.components.AppTopBar
+import com.record.app.ui.components.EmptyState
 import com.record.app.ui.components.PhotoViewerDialog
+import com.record.app.ui.components.ResponsiveContainer
+import com.record.app.ui.theme.CameraColors
+import com.record.app.ui.theme.Radius
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+// Screen goal: Capture and review miscellaneous school photos and videos in one shared folder.
+// Primary action: "Quick camera" button in the bottom thumb zone (with Phone photo/video fallbacks).
+// Reading order: 1st media count & folder path, 2nd captured photo/video grid, 3rd capture buttons.
 @Composable
 fun MiscellaneousScreen(
     repo: FileRepository,
@@ -64,6 +74,7 @@ fun MiscellaneousScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val gridState = rememberLazyGridState()
 
     var mediaItems by remember { mutableStateOf<List<MiscMediaItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -164,25 +175,11 @@ fun MiscellaneousScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Miscellaneous", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "Record/Data/Miscellaneous · $photoCount photos · $videoCount videos",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            AppTopBar(
+                title = "Miscellaneous",
+                subtitle = "$photoCount photo${if (photoCount == 1) "" else "s"} · $videoCount video${if (videoCount == 1) "" else "s"}",
+                onBack = onBack,
+                isScrolled = gridState.canScrollBackward
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -193,107 +190,103 @@ fun MiscellaneousScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (isLoading) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else if (mediaItems.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        "No school photos or videos yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Photos and videos captured here save directly to Internal Storage/Record/Data/Miscellaneous.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp)
-                ) {
-                    items(mediaItems, key = { it.file.name }) { item ->
-                        Box(
-                            modifier = Modifier
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    if (item.isVideo) {
-                                        activeVideo = item.file
-                                    } else {
-                                        val photosOnly = mediaItems.filter { !it.isVideo }
-                                        val idx = photosOnly.indexOfFirst { it.file.name == item.file.name }
-                                        if (idx >= 0) photoViewerStartIndex = idx
+            ResponsiveContainer(
+                maxWidth = Size.maxListWidth,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (isLoading) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else if (mediaItems.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            iconPainter = painterResource(R.drawable.ic_photo_camera),
+                            title = "No school media yet",
+                            description = "Photos and videos save directly to Record/Data/Miscellaneous."
+                        )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(minSize = Size.gridMinCell),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = Space.lg),
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                        contentPadding = PaddingValues(vertical = Space.md)
+                    ) {
+                        items(mediaItems, key = { it.file.name }) { item ->
+                            Box(
+                                modifier = Modifier
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(Radius.sm))
+                                    .clickable {
+                                        if (item.isVideo) {
+                                            activeVideo = item.file
+                                        } else {
+                                            val photosOnly = mediaItems.filter { !it.isVideo }
+                                            val idx = photosOnly.indexOfFirst { it.file.name == item.file.name }
+                                            if (idx >= 0) photoViewerStartIndex = idx
+                                        }
                                     }
-                                }
-                        ) {
-                            if (item.isVideo) {
-                                MiscVideoThumb(file = item.file, modifier = Modifier.fillMaxSize())
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .size(36.dp)
-                                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play video",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
+                            ) {
+                                if (item.isVideo) {
+                                    MiscVideoThumb(file = item.file, modifier = Modifier.fillMaxSize())
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .size(Size.avatarSmall)
+                                            .background(CameraColors.Scrim, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play video",
+                                            tint = CameraColors.OnOverlay,
+                                            modifier = Modifier.size(Size.icon)
+                                        )
+                                    }
+                                } else {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(item.file)
+                                            .crossfade(true)
+                                            .size(300)
+                                            .build(),
+                                        contentDescription = item.file.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
                                 }
-                            } else {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(item.file)
-                                        .crossfade(true)
-                                        .size(300)
-                                        .build(),
-                                    contentDescription = item.file.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
 
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        repo.deleteMiscMedia(item.file.name)
-                                        reloadMedia()
-                                        snackbarHostState.showSnackbar("Deleted ${item.file.name}")
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            repo.deleteMiscMedia(item.file.name)
+                                            reloadMedia()
+                                            snackbarHostState.showSnackbar("Deleted ${item.file.name}")
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(Size.touchTarget)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(Size.statusBadge)
+                                            .background(CameraColors.Scrim, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Delete ${item.file.name}",
+                                            tint = CameraColors.OnOverlay,
+                                            modifier = Modifier.size(Size.iconTiny)
+                                        )
                                     }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(26.dp)
-                                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Delete ${item.file.name}",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(15.dp)
-                                )
+                                }
                             }
                         }
                     }
@@ -301,64 +294,43 @@ fun MiscellaneousScreen(
             }
 
             // Bottom capture controls
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = onOpenBatchCamera,
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                thickness = Size.divider
+            )
+            ResponsiveContainer(maxWidth = Size.maxListWidth) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(12.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = Space.lg, vertical = Space.md),
+                    verticalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_photo_camera),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                    AppPrimaryButton(
+                        text = "Quick camera (photo & video)",
+                        onClick = onOpenBatchCamera,
+                        leadingIcon = painterResource(R.drawable.ic_photo_camera),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Quick Camera (Photo & Video)", style = MaterialTheme.typography.labelLarge)
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { launchSystemCamera(isVideo = false) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_photo_camera),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Phone Photo", style = MaterialTheme.typography.labelMedium)
-                    }
-                    OutlinedButton(
-                        onClick = { launchSystemCamera(isVideo = true) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_videocam),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Phone Video", style = MaterialTheme.typography.labelMedium)
-                    }
+                    AdaptiveButtonPair(
+                        first = { itemModifier ->
+                            AppOutlinedButton(
+                                text = "Phone photo",
+                                onClick = { launchSystemCamera(isVideo = false) },
+                                leadingPainter = painterResource(R.drawable.ic_photo_camera),
+                                modifier = itemModifier
+                            )
+                        },
+                        second = { itemModifier ->
+                            AppOutlinedButton(
+                                text = "Phone video",
+                                onClick = { launchSystemCamera(isVideo = true) },
+                                leadingPainter = painterResource(R.drawable.ic_videocam),
+                                modifier = itemModifier
+                            )
+                        }
+                    )
                 }
             }
         }
@@ -421,7 +393,7 @@ private fun MiscVideoThumb(file: File, modifier: Modifier = Modifier) {
             modifier = modifier
         )
     } else {
-        Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant))
+        Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
     }
 }
 
@@ -438,7 +410,7 @@ private fun VideoPlayerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(CameraColors.Backdrop)
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -462,29 +434,43 @@ private fun VideoPlayerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = Space.lg, vertical = Space.md),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
-                }
-                Text(
-                    file.name,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                        .size(Size.touchTarget)
+                        .background(CameraColors.Scrim, CircleShape)
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = CameraColors.OnOverlay)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = Space.sm),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = file.name,
+                        color = CameraColors.OnOverlay,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .background(CameraColors.Scrim, RoundedCornerShape(Radius.md))
+                            .padding(horizontal = Space.md, vertical = Space.xs)
+                    )
+                }
+
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    modifier = Modifier
+                        .size(Size.touchTarget)
+                        .background(CameraColors.Scrim, CircleShape)
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete video", tint = Color.White)
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete video", tint = CameraColors.OnOverlay)
                 }
             }
         }

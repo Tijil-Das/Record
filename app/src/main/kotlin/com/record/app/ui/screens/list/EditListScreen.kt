@@ -9,9 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.*
@@ -24,7 +22,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import com.record.app.R
 import com.record.app.domain.DuplicateChecker
 import com.record.app.domain.FolderNameSanitizer
@@ -33,14 +31,27 @@ import com.record.app.ui.AddStudentResult
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.StudentUiState
+import com.record.app.ui.components.AppOutlinedButton
+import com.record.app.ui.components.AppSecondaryButton
+import com.record.app.ui.components.AppTextField
+import com.record.app.ui.components.AppTopBar
 import com.record.app.ui.components.AvatarInitials
+import com.record.app.ui.components.EmptyState
+import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.components.performIfEnabled
+import com.record.app.ui.theme.Motion
+import com.record.app.ui.theme.Radius
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
+import com.record.app.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-@OptIn(ExperimentalMaterial3Api::class)
+// Screen goal: Add, rename, remove, and reorder students in the master list.
+// Primary action: Add student field (with live duplicate validation) or drag/edit row actions.
+// Reading order: 1st add/paste student input, 2nd editable student rows with rename/delete/reorder controls.
 @Composable
 fun EditListScreen(
     viewModel: AppViewModel,
@@ -81,7 +92,7 @@ fun EditListScreen(
 
     // Live duplicate check (debounced 150ms)
     LaunchedEffect(newName, state.students) {
-        delay(150)
+        delay(Motion.DebounceMs)
         val trimmed = NameNormalizer.normalizeForDisplay(newName)
         if (trimmed.isBlank()) {
             nameError = null
@@ -127,211 +138,245 @@ fun EditListScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Edit list", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            AppTopBar(
+                title = "Edit list",
+                subtitle = "${localStudents.size} student${if (localStudents.size == 1) "" else "s"}",
+                onBack = onBack,
+                isScrolled = lazyListState.canScrollBackward
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        LazyColumn(
-            state = lazyListState,
+        ResponsiveContainer(
+            maxWidth = Size.maxListWidth,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(bottom = 32.dp)
+                .padding(padding)
         ) {
-            // Add student section (index 0)
-            item(key = "__header__") {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { if (it.length <= 80) newName = it },
-                        label = { Text("Add student") },
-                        isError = nameError != null,
-                        supportingText = {
-                            when {
-                                nameError != null -> Text(nameError!!, color = MaterialTheme.colorScheme.error)
-                                nameSimilar != null -> Text(nameSimilar!!, color = MaterialTheme.colorScheme.tertiary)
-                            }
-                        },
-                        trailingIcon = {
-                            Row {
-                                if (newName.isNotEmpty()) {
-                                    IconButton(onClick = { newName = "" }) {
-                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear")
-                                    }
-                                }
+            LazyColumn(
+                state = lazyListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(bottom = Space.xxl)
+            ) {
+                // Add student section (index 0)
+                item(key = "__header__") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Space.lg, vertical = Space.sm)
+                    ) {
+                        AppTextField(
+                            value = newName,
+                            onValueChange = { if (it.length <= 80) newName = it },
+                            label = "Add student",
+                            errorText = nameError,
+                            warningText = nameSimilar,
+                            clearContentDescription = "Clear name",
+                            extraTrailing = {
                                 IconButton(
                                     onClick = { tryAdd() },
-                                    enabled = nameError == null && newName.isNotBlank()
+                                    enabled = nameError == null && newName.isNotBlank(),
+                                    modifier = Modifier.size(Size.touchTarget)
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = "Add")
                                 }
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Words,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { tryAdd() }),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true
-                    )
-
-                    duplicateMatch?.let { matchName ->
-                        TextButton(onClick = {
-                            val idx = localStudents.indexOfFirst {
-                                NameNormalizer.normalize(it.name) == NameNormalizer.normalize(matchName)
-                            }
-                            if (idx >= 0) {
-                                scope.launch { lazyListState.animateScrollToItem(idx + 1) }
-                            }
-                        }) {
-                            Text("Go to $matchName")
-                        }
-                    }
-
-                    TextButton(onClick = { isAddingMultiple = !isAddingMultiple }) {
-                        Text(if (isAddingMultiple) "Single add" else "Paste many names")
-                    }
-                    if (isAddingMultiple) {
-                        val existingNames = state.students.map { it.name }
-                        val parsed = remember(multipleText, existingNames) {
-                            val raw = multipleText.lines()
-                                .map { NameNormalizer.normalizeForDisplay(it) }
-                                .filter { it.isNotBlank() && it.length <= 80 }
-                            val uniqueNew = mutableListOf<String>()
-                            var dups = 0
-                            for (candidate in raw) {
-                                val combined = existingNames + uniqueNew
-                                if (DuplicateChecker.isDuplicate(candidate, combined) ||
-                                    DuplicateChecker.wouldCollideFolder(candidate, combined)
-                                ) {
-                                    dups++
-                                } else {
-                                    uniqueNew.add(candidate)
-                                }
-                            }
-                            Pair(uniqueNew, dups)
-                        }
-                        OutlinedTextField(
-                            value = multipleText,
-                            onValueChange = { multipleText = it },
-                            label = { Text("One name per line") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(140.dp),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        if (multipleText.isNotBlank()) {
-                            Text(
-                                "${parsed.first.size} new · ${parsed.second} duplicates",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(8.dp))
-                        }
-                        Button(
-                            onClick = {
-                                viewModel.addStudents(parsed.first)
-                                multipleText = ""
-                                isAddingMultiple = false
                             },
-                            enabled = parsed.first.isNotEmpty(),
-                            shape = RoundedCornerShape(10.dp)
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { tryAdd() })
+                        )
+
+                        duplicateMatch?.let { matchName ->
+                            Spacer(Modifier.height(Space.xs))
+                            TextButton(
+                                onClick = {
+                                    val idx = localStudents.indexOfFirst {
+                                        NameNormalizer.normalize(it.name) == NameNormalizer.normalize(matchName)
+                                    }
+                                    if (idx >= 0) {
+                                        scope.launch { lazyListState.animateScrollToItem(idx + 1) }
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = Size.touchTarget)
+                            ) {
+                                Text(
+                                    text = "Go to $matchName",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(Space.xs))
+                        TextButton(
+                            onClick = { isAddingMultiple = !isAddingMultiple },
+                            modifier = Modifier.heightIn(min = Size.touchTarget)
                         ) {
-                            Text("Add ${parsed.first.size} names")
+                            Text(if (isAddingMultiple) "Single add" else "Paste many names")
+                        }
+
+                        if (isAddingMultiple) {
+                            val existingNames = state.students.map { it.name }
+                            val parsed = remember(multipleText, existingNames) {
+                                val raw = multipleText.lines()
+                                    .map { NameNormalizer.normalizeForDisplay(it) }
+                                    .filter { it.isNotBlank() && it.length <= 80 }
+                                val uniqueNew = mutableListOf<String>()
+                                var dups = 0
+                                for (candidate in raw) {
+                                    val combined = existingNames + uniqueNew
+                                    if (DuplicateChecker.isDuplicate(candidate, combined) ||
+                                        DuplicateChecker.wouldCollideFolder(candidate, combined)
+                                    ) {
+                                        dups++
+                                    } else {
+                                        uniqueNew.add(candidate)
+                                    }
+                                }
+                                Pair(uniqueNew, dups)
+                            }
+                            Spacer(Modifier.height(Space.sm))
+                            AppTextField(
+                                value = multipleText,
+                                onValueChange = { multipleText = it },
+                                label = "One name per line",
+                                singleLine = false,
+                                minLines = 4,
+                                maxLines = 8,
+                                showClearButton = false
+                            )
+                            if (multipleText.isNotBlank()) {
+                                Spacer(Modifier.height(Space.sm))
+                                Text(
+                                    text = "${parsed.first.size} new · ${parsed.second} duplicates",
+                                    style = MaterialTheme.typography.bodySmall.tabular(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(Space.md))
+                            AppSecondaryButton(
+                                text = "Add ${parsed.first.size} names",
+                                onClick = {
+                                    viewModel.addStudents(parsed.first)
+                                    multipleText = ""
+                                    isAddingMultiple = false
+                                },
+                                enabled = parsed.first.isNotEmpty()
+                            )
                         }
                     }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = Size.divider
+                    )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-            }
 
-            // Student list
-            itemsIndexed(localStudents, key = { _, s -> s.name }) { index, student ->
-                ReorderableItem(reorderState, key = student.name) { isDragging ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                if (isDragging) MaterialTheme.colorScheme.surfaceVariant
-                                else Color.Transparent
-                            )
-                            .padding(horizontal = 16.dp)
-                            .heightIn(min = 64.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AvatarInitials(name = student.name, size = 40.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            student.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
+                if (localStudents.isEmpty()) {
+                    item(key = "__empty__") {
+                        EmptyState(
+                            iconPainter = painterResource(R.drawable.ic_list),
+                            title = "No students in list",
+                            description = "Add a student above to build your list."
                         )
-                        IconButton(onClick = { renameDialogStudent = student }) {
-                            Icon(
-                                Icons.Rounded.Edit,
-                                contentDescription = "Rename ${student.name}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = { deleteDialogStudent = student }) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = "Delete ${student.name}",
-                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
-                            )
-                        }
-                        Icon(
-                            painter = painterResource(R.drawable.ic_drag_handle),
-                            contentDescription = "Reorder ${student.name}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                            modifier = Modifier
-                                .size(24.dp)
-                                .draggableHandle(
-                                    onDragStarted = {
-                                        orderBeforeDrag = localStudents
-                                        haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
-                                    },
-                                    onDragStopped = {
-                                        haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.TextHandleMove)
-                                        val previousOrder = orderBeforeDrag
-                                        orderBeforeDrag = null
-                                        if (previousOrder != null && previousOrder != localStudents) {
-                                            viewModel.reorderStudents(localStudents)
-                                            scope.launch {
-                                                val res = snackbarHostState.showSnackbar(
-                                                    "List reordered",
-                                                    actionLabel = "Undo",
-                                                    duration = SnackbarDuration.Short
-                                                )
-                                                if (res == SnackbarResult.ActionPerformed) {
-                                                    localStudents = previousOrder
-                                                    viewModel.reorderStudents(previousOrder)
+                    }
+                } else {
+                    itemsIndexed(localStudents, key = { _, s -> s.name }) { index, student ->
+                        ReorderableItem(reorderState, key = student.name) { isDragging ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else Color.Transparent
+                                    )
+                                    .padding(start = Space.lg, end = Space.xs)
+                                    .heightIn(min = Size.listRowMinHeight),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AvatarInitials(name = student.name, size = Size.avatarSmall)
+                                Spacer(Modifier.width(Space.md))
+                                Text(
+                                    text = student.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = Space.sm)
+                                )
+                                IconButton(
+                                    onClick = { renameDialogStudent = student },
+                                    modifier = Modifier.size(Size.touchTarget)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Rename ${student.name}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { deleteDialogStudent = student },
+                                    modifier = Modifier.size(Size.touchTarget)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = "Delete ${student.name}",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(Size.touchTarget)
+                                        .draggableHandle(
+                                            onDragStarted = {
+                                                orderBeforeDrag = localStudents
+                                                haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
+                                            },
+                                            onDragStopped = {
+                                                haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.TextHandleMove)
+                                                val previousOrder = orderBeforeDrag
+                                                orderBeforeDrag = null
+                                                if (previousOrder != null && previousOrder != localStudents) {
+                                                    viewModel.reorderStudents(localStudents)
+                                                    scope.launch {
+                                                        val res = snackbarHostState.showSnackbar(
+                                                            "List reordered",
+                                                            actionLabel = "Undo",
+                                                            duration = SnackbarDuration.Short
+                                                        )
+                                                        if (res == SnackbarResult.ActionPerformed) {
+                                                            localStudents = previousOrder
+                                                            viewModel.reorderStudents(previousOrder)
+                                                        }
+                                                    }
                                                 }
                                             }
-                                        }
-                                    }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_drag_handle),
+                                        contentDescription = "Reorder ${student.name}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(Size.icon)
+                                    )
+                                }
+                            }
+                            if (index < localStudents.size - 1) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = Size.avatarSmall + Space.lg + Space.md),
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    thickness = Size.divider
                                 )
-                        )
-                    }
-                    if (index < localStudents.size - 1) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 68.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            thickness = 0.5.dp
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -344,34 +389,42 @@ fun EditListScreen(
         val originalIdx = localStudents.indexOfFirst { it.name == student.name }
         AlertDialog(
             onDismissRequest = { deleteDialogStudent = null },
-            title = { Text("Remove ${student.name}?") },
+            shape = RoundedCornerShape(Radius.xxl),
+            title = {
+                Text(
+                    text = "Remove ${student.name}?",
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
                 if (hasData) {
-                    Text("This student has recorded data. Choose whether to keep their saved folder.")
-                } else {
-                    Text("Remove \"${student.name}\" from the list?")
-                }
-            },
-            confirmButton = {
-                if (hasData) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        TextButton(onClick = {
-                            viewModel.deleteStudent(student.name, deleteData = false)
-                            deleteDialogStudent = null
-                            scope.launch {
-                                val res = snackbarHostState.showSnackbar(
-                                    "Removed ${student.name} (data kept)",
-                                    actionLabel = "Undo",
-                                    duration = SnackbarDuration.Short
-                                )
-                                if (res == SnackbarResult.ActionPerformed) {
-                                    viewModel.insertStudentAt(student.name, originalIdx)
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        Text(
+                            text = "This student has recorded data. Choose whether to keep their saved folder.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(Space.xs))
+                        AppSecondaryButton(
+                            text = "Remove from list only (keep data)",
+                            onClick = {
+                                viewModel.deleteStudent(student.name, deleteData = false)
+                                deleteDialogStudent = null
+                                scope.launch {
+                                    val res = snackbarHostState.showSnackbar(
+                                        "Removed ${student.name} (data kept)",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Short
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        viewModel.insertStudentAt(student.name, originalIdx)
+                                    }
                                 }
-                            }
-                        }) {
-                            Text("Remove from list only (keep data)")
-                        }
-                        TextButton(
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        AppOutlinedButton(
+                            text = "Remove and delete data",
                             onClick = {
                                 viewModel.deleteStudent(student.name, deleteData = true)
                                 deleteDialogStudent = null
@@ -379,12 +432,17 @@ fun EditListScreen(
                                     snackbarHostState.showSnackbar("Removed ${student.name} and deleted data")
                                 }
                             },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        ) {
-                            Text("Remove and delete data")
-                        }
+                            contentColor = MaterialTheme.colorScheme.error,
+                            borderColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 } else {
+                    Text("Remove \"${student.name}\" from the list?")
+                }
+            },
+            confirmButton = {
+                if (!hasData) {
                     TextButton(
                         onClick = {
                             viewModel.deleteStudent(student.name, deleteData = false)
@@ -440,7 +498,7 @@ private fun RenameDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(value) {
-        delay(150)
+        delay(Motion.DebounceMs)
         val trimmed = NameNormalizer.normalizeForDisplay(value)
         if (trimmed.isBlank()) {
             error = "Name cannot be empty"
@@ -457,16 +515,15 @@ private fun RenameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(Radius.xxl),
         title = { Text("Rename student") },
         text = {
-            OutlinedTextField(
+            AppTextField(
                 value = value,
                 onValueChange = { if (it.length <= 80) value = it },
-                label = { Text("Name") },
-                isError = error != null,
-                supportingText = { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp)
+                label = "Name",
+                errorText = error,
+                clearContentDescription = "Clear name"
             )
         },
         confirmButton = {

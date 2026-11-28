@@ -1,5 +1,7 @@
 package com.record.app
 
+import com.record.app.data.CompletionCriteria
+import com.record.app.data.SettingsRepository
 import com.record.app.data.StudentData
 import com.record.app.data.StudentListFile
 import com.record.app.domain.DuplicateChecker
@@ -173,5 +175,54 @@ class PhotoNumberingTest {
 
     @Test fun `ignores non-photo files when numbering`() {
         assertEquals(3, nextNumber(listOf("1.jpg", "2.jpg", "student.json", "2.jpg.tmp")))
+    }
+}
+
+class CompletionCriteriaTest {
+    @Test fun `default criteria requires mobile email and photos but excludes notes`() {
+        val criteria = CompletionCriteria()
+        assertTrue(criteria.isStudentDone("9876543210", "a@b.com", 1, "", markedCompleted = false))
+        assertFalse(criteria.isStudentDone("9876543210", "", 1, "note", markedCompleted = true))
+        assertFalse(criteria.isStudentDone("", "a@b.com", 1, "note", markedCompleted = true))
+        assertFalse(criteria.isStudentDone("9876543210", "a@b.com", 0, "note", markedCompleted = true))
+    }
+
+    @Test fun `excluding email and photos allows green tick with only mobile`() {
+        val criteria = CompletionCriteria(
+            requireMobile = true,
+            requireEmail = false,
+            requirePhotos = false,
+            requireNotes = false
+        )
+        assertTrue(criteria.isStudentDone("9876543210", "", 0, "", markedCompleted = false))
+        assertFalse(criteria.isStudentDone("", "a@b.com", 2, "ok", markedCompleted = true))
+    }
+
+    @Test fun `requiring notes enforces non-blank notes`() {
+        val criteria = CompletionCriteria(requireNotes = true)
+        assertFalse(criteria.isStudentDone("9876543210", "a@b.com", 1, "   ", markedCompleted = true))
+        assertTrue(criteria.isStudentDone("9876543210", "a@b.com", 1, "Verified", markedCompleted = false))
+    }
+
+    @Test fun `all excluded falls back to markedCompleted`() {
+        val criteria = CompletionCriteria(
+            requireMobile = false,
+            requireEmail = false,
+            requirePhotos = false,
+            requireNotes = false
+        )
+        assertFalse(criteria.isStudentDone("", "", 0, "", markedCompleted = false))
+        assertTrue(criteria.isStudentDone("", "", 0, "", markedCompleted = true))
+    }
+
+    @Test fun `parseEmailDomains normalizes and falls back to defaults`() {
+        assertEquals(
+            listOf("@school.edu", "@gmail.com"),
+            SettingsRepository.parseEmailDomains("school.edu, @gmail.com, school.edu")
+        )
+        assertEquals(
+            SettingsRepository.DEFAULT_EMAIL_DOMAINS,
+            SettingsRepository.parseEmailDomains("   ")
+        )
     }
 }

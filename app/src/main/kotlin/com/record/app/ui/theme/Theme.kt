@@ -1,63 +1,131 @@
 package com.record.app.ui.theme
 
 import android.app.Activity
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 val LightColorScheme = lightColorScheme(
     primary = LightAccent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFCCEBE8),
-    onPrimaryContainer = Color(0xFF003733),
-    secondary = LightSecondaryText,
+    primaryContainer = LightPrimaryContainer,
+    onPrimaryContainer = LightOnPrimaryContainer,
+    secondary = LightSecondary,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE8E9EC),
+    secondaryContainer = LightSecondaryContainer,
     onSecondaryContainer = LightInk,
     tertiary = LightSuccess,
     onTertiary = Color.White,
+    tertiaryContainer = LightSuccessContainer,
+    onTertiaryContainer = LightOnSuccessContainer,
     background = LightBackground,
     onBackground = LightInk,
     surface = LightSurface,
     onSurface = LightInk,
-    surfaceVariant = LightSurfaceVariant,
+    surfaceVariant = LightSurfaceContainerLow,
     onSurfaceVariant = LightSecondaryText,
-    outline = LightDivider,
+    surfaceContainerLowest = LightSurfaceContainerLowest,
+    surfaceContainerLow = LightSurfaceContainerLow,
+    surfaceContainer = LightSurfaceContainer,
+    surfaceContainerHigh = LightSurfaceContainerHigh,
+    surfaceContainerHighest = LightSurfaceContainerHighest,
+    outline = LightOutline,
     outlineVariant = LightDivider,
     error = LightError,
-    onError = Color.White
+    onError = Color.White,
+    errorContainer = LightErrorContainer,
+    onErrorContainer = LightOnErrorContainer
 )
 
 val DarkColorScheme = darkColorScheme(
     primary = DarkAccent,
-    onPrimary = Color(0xFF003733),
-    primaryContainer = Color(0xFF004F49),
-    onPrimaryContainer = Color(0xFFCCEBE8),
+    onPrimary = DarkOnPrimary,
+    primaryContainer = DarkPrimaryContainer,
+    onPrimaryContainer = DarkOnPrimaryContainer,
     secondary = DarkSecondary,
     onSecondary = DarkBackground,
-    secondaryContainer = Color(0xFF2A3035),
-    onSecondaryContainer = DarkInk,
+    secondaryContainer = DarkSecondaryContainer,
+    onSecondaryContainer = DarkOnSecondaryContainer,
     tertiary = DarkSuccess,
-    onTertiary = DarkBackground,
+    onTertiary = DarkOnSuccess,
+    tertiaryContainer = DarkSuccessContainer,
+    onTertiaryContainer = DarkOnSuccessContainer,
     background = DarkBackground,
     onBackground = DarkInk,
     surface = DarkSurface,
     onSurface = DarkInk,
-    surfaceVariant = DarkElevated,
-    onSurfaceVariant = DarkSecondary,
-    outline = DarkDivider,
+    surfaceVariant = DarkSurfaceContainerLow,
+    onSurfaceVariant = DarkSecondaryText,
+    surfaceContainerLowest = DarkSurfaceContainerLowest,
+    surfaceContainerLow = DarkSurfaceContainerLow,
+    surfaceContainer = DarkSurfaceContainer,
+    surfaceContainerHigh = DarkSurfaceContainerHigh,
+    surfaceContainerHighest = DarkSurfaceContainerHighest,
+    outline = DarkOutline,
     outlineVariant = DarkDivider,
     error = DarkError,
-    onError = Color(0xFF690005)
+    onError = DarkOnError,
+    errorContainer = DarkErrorContainer,
+    onErrorContainer = DarkOnErrorContainer
 )
+
+data class SemanticColors(
+    val cardSurface: Color,
+    val elevatedSurface: Color,
+    val success: Color,
+    val onSuccess: Color,
+    val successContainer: Color,
+    val onSuccessContainer: Color,
+    val warning: Color,
+    val warningIndicator: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
+    val avatarTones: List<AvatarTone>
+)
+
+private val LightSemanticColors = SemanticColors(
+    cardSurface = LightSurfaceContainerLowest,
+    elevatedSurface = LightSurfaceContainerLow,
+    success = LightSuccess,
+    onSuccess = Color.White,
+    successContainer = LightSuccessContainer,
+    onSuccessContainer = LightOnSuccessContainer,
+    warning = LightWarning,
+    warningIndicator = LightWarningIndicator,
+    warningContainer = LightWarningContainer,
+    onWarningContainer = LightOnWarningContainer,
+    avatarTones = LightAvatarTones
+)
+
+private val DarkSemanticColors = SemanticColors(
+    cardSurface = DarkSurfaceContainerLow,
+    elevatedSurface = DarkSurfaceContainer,
+    success = DarkSuccess,
+    onSuccess = DarkOnSuccess,
+    successContainer = DarkSuccessContainer,
+    onSuccessContainer = DarkOnSuccessContainer,
+    warning = DarkWarning,
+    warningIndicator = DarkWarningIndicator,
+    warningContainer = DarkWarningContainer,
+    onWarningContainer = DarkOnWarningContainer,
+    avatarTones = DarkAvatarTones
+)
+
+val LocalSemanticColors = staticCompositionLocalOf { LightSemanticColors }
+
+val MaterialTheme.semanticColors: SemanticColors
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalSemanticColors.current
 
 enum class AppTheme { System, Light, Dark }
 
@@ -73,6 +141,7 @@ fun RecordTheme(
     }
 
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -85,9 +154,12 @@ fun RecordTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = AppTypography,
-        content = content
-    )
+    CompositionLocalProvider(LocalSemanticColors provides semanticColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = AppTypography,
+            shapes = AppShapes,
+            content = content
+        )
+    }
 }

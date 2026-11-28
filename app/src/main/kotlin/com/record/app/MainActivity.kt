@@ -8,13 +8,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.record.app.data.AppSettings
 import com.record.app.data.FileRepository
 import com.record.app.data.SettingsRepository
 import com.record.app.ui.AppNavGraph
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StoragePermissionScreen
 import com.record.app.ui.screens.camera.VolumeShutterDispatcher
-import com.record.app.ui.theme.AppTheme
 import com.record.app.ui.theme.RecordTheme
 
 class MainActivity : ComponentActivity() {
@@ -27,14 +27,10 @@ class MainActivity : ComponentActivity() {
         val settingsRepo = SettingsRepository(applicationContext)
 
         setContent {
-            val appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory(repo))
-            val theme by settingsRepo.themeFlow.collectAsState(initial = AppTheme.System)
-            val fasterShooting by settingsRepo.fasterShootingFlow.collectAsState(initial = false)
-            val hapticsEnabled by settingsRepo.hapticsFlow.collectAsState(initial = true)
-            val flashMode by settingsRepo.flashModeFlow.collectAsState(initial = "AUTO")
-            val cameraLens by settingsRepo.cameraLensFlow.collectAsState(initial = "BACK")
+            val appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory(repo, settingsRepo))
+            val settings by settingsRepo.settingsFlow.collectAsState(initial = AppSettings())
 
-            RecordTheme(appTheme = theme) {
+            RecordTheme(appTheme = settings.theme) {
                 StoragePermissionScreen(
                     onPermissionNewlyGranted = {
                         appViewModel.initializeFirstRunStorage()
@@ -48,10 +44,7 @@ class MainActivity : ComponentActivity() {
                         repo = repo,
                         settingsRepo = settingsRepo,
                         appViewModel = appViewModel,
-                        fasterShooting = fasterShooting,
-                        hapticsEnabled = hapticsEnabled,
-                        defaultFlash = flashMode,
-                        defaultLens = cameraLens
+                        settings = settings
                     )
                 }
             }

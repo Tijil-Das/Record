@@ -3,8 +3,10 @@ package com.record.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.record.app.data.CompletionCriteria
 import com.record.app.data.FileRepository
 import com.record.app.data.ListReadResult
+import com.record.app.data.SettingsRepository
 import com.record.app.data.StudentEntry
 import com.record.app.data.StudentFolderInfo
 import com.record.app.domain.DuplicateChecker
@@ -47,7 +49,8 @@ data class ListUiState(
 )
 
 class AppViewModel(
-    private val repo: FileRepository
+    private val repo: FileRepository,
+    private val settingsRepo: SettingsRepository
 ) : ViewModel() {
 
     private val _listState = MutableStateFlow(ListUiState())
@@ -55,6 +58,38 @@ class AppViewModel(
 
     private var cachedLastModified = -1L
     private var cachedDataSignature = -1L
+    private var completionCriteria = CompletionCriteria()
+
+    init {
+        viewModelScope.launch {
+            settingsRepo.completionCriteriaFlow.collect { criteria ->
+                completionCriteria = criteria
+                _listState.update { state ->
+                    if (state.students.isEmpty()) state
+                    else state.copy(
+                        students = state.students.map { student ->
+                            student.copy(
+                                status = computeStatus(
+                                    mobile = student.mobile,
+                                    email = student.email,
+                                    photos = student.photos,
+                                    notes = student.notes,
+                                    completed = student.completed,
+                                    hasFolder = student.createdAt.isNotEmpty() ||
+                                        student.updatedAt.isNotEmpty() ||
+                                        student.mobile.isNotEmpty() ||
+                                        student.email.isNotEmpty() ||
+                                        student.notes.isNotEmpty() ||
+                                        student.photos.isNotEmpty() ||
+                                        student.completed
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
 
     fun loadList(forceReload: Boolean = false, isPullToRefresh: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -175,6 +210,21 @@ class AppViewModel(
         _listState.update { it.copy(error = null, errorDetails = null) }
     }
 
+    private fun computeStatus(
+        mobile: String,
+        email: String,
+        photos: List<String>,
+        notes: String,
+        completed: Boolean,
+        hasFolder: Boolean
+    ): StudentStatus {
+        return when {
+            completionCriteria.isStudentDone(mobile, email, photos.size, notes, completed) -> StudentStatus.Done
+            hasFolder || photos.isNotEmpty() || mobile.isNotBlank() || email.isNotBlank() || notes.isNotBlank() -> StudentStatus.Partial
+            else -> StudentStatus.NotStarted
+        }
+    }
+
     private fun buildStudentUiStates(
         entries: List<StudentEntry>,
         folderInfos: List<StudentFolderInfo>
@@ -193,18 +243,25 @@ class AppViewModel(
             } else {
                 val data = folderInfo.studentData
                 val photos = folderInfo.photos
-                val status = when {
-                    data?.completed == true -> StudentStatus.Done
-                    data != null || photos.isNotEmpty() -> StudentStatus.Partial
-                    else -> StudentStatus.NotStarted
-                }
+                val mobile = data?.mobile ?: ""
+                val email = data?.email ?: ""
+                val notes = data?.notes ?: ""
+                val completed = data?.completed ?: false
+                val status = computeStatus(
+                    mobile = mobile,
+                    email = email,
+                    photos = photos,
+                    notes = notes,
+                    completed = completed,
+                    hasFolder = data != null
+                )
                 StudentUiState(
                     name = entry.name,
-                    mobile = data?.mobile ?: "",
-                    email = data?.email ?: "",
-                    notes = data?.notes ?: "",
+                    mobile = mobile,
+                    email = email,
+                    notes = notes,
                     photos = photos,
-                    completed = data?.completed ?: false,
+                    completed = completed,
                     status = status,
                     createdAt = data?.createdAt ?: "",
                     updatedAt = data?.updatedAt ?: ""
@@ -413,17 +470,24 @@ class AppViewModel(
                     if (folderInfo != null) {
                         val data = folderInfo.studentData
                         val photos = folderInfo.photos
-                        val status = when {
-                            data?.completed == true -> StudentStatus.Done
-                            data != null || photos.isNotEmpty() -> StudentStatus.Partial
-                            else -> StudentStatus.NotStarted
-                        }
-                        student.copy(
-                            mobile = data?.mobile ?: student.mobile,
-                            email = data?.email ?: student.email,
-                            notes = data?.notes ?: student.notes,
+                        val mobile = data?.mobile ?: student.mobile
+                        val email = data?.email ?: student.email
+                        val notes = data?.notes ?: student.notes
+                        val completed = data?.completed ?: student.completed
+                        val status = computeStatus(
+                            mobile = mobile,
+                            email = email,
                             photos = photos,
-                            completed = data?.completed ?: student.completed,
+                            notes = notes,
+                            completed = completed,
+                            hasFolder = data != null
+                        )
+                        student.copy(
+                            mobile = mobile,
+                            email = email,
+                            notes = notes,
+                            photos = photos,
+                            completed = completed,
                             status = status,
                             createdAt = data?.createdAt ?: student.createdAt,
                             updatedAt = data?.updatedAt ?: student.updatedAt
@@ -435,10 +499,13 @@ class AppViewModel(
         }
     }
 
-    class Factory(private val repo: FileRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repo: FileRepository,
+        private val settingsRepo: SettingsRepository
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AppViewModel(repo) as T
+            return AppViewModel(repo, settingsRepo) as T
         }
     }
 }

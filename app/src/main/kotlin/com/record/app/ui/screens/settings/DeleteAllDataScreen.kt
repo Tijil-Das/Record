@@ -6,9 +6,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.*
@@ -17,13 +18,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.record.app.data.DataSizeInfo
 import com.record.app.data.FileRepository
+import com.record.app.ui.components.AppCard
+import com.record.app.ui.components.AppOutlinedButton
+import com.record.app.ui.components.AppPrimaryButton
+import com.record.app.ui.components.AppTextField
+import com.record.app.ui.components.AppTopBar
+import com.record.app.ui.components.ErrorState
+import com.record.app.ui.components.ResponsiveContainer
+import com.record.app.ui.theme.Radius
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
+import com.record.app.ui.theme.semanticColors
+import com.record.app.ui.theme.tabular
 import kotlin.system.exitProcess
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+// Screen goal: Review storage footprint and permanently wipe all user data and preferences cleanly.
+// Primary action: Pinned bottom destructive "Delete all data forever" button (or "Close Record" after completion).
+// Reading order: 1st warning & data summary, 2nd DELETE confirmation input, 3rd bottom destructive CTA.
 @Composable
 fun DeleteAllDataScreen(
     repo: FileRepository,
@@ -31,6 +45,7 @@ fun DeleteAllDataScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
 
     var dataSize by remember { mutableStateOf<DataSizeInfo?>(null) }
     var confirmText by remember { mutableStateOf("") }
@@ -73,171 +88,172 @@ fun DeleteAllDataScreen(
     Scaffold(
         topBar = {
             if (!deleteComplete) {
-                TopAppBar(
-                    title = { Text("Delete all data", style = MaterialTheme.typography.titleLarge) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack, enabled = !isDeleting) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
+                AppTopBar(
+                    title = "Delete all data",
+                    onBack = { if (!isDeleting) onBack() },
+                    isScrolled = scrollState.value > 0
                 )
+            }
+        },
+        bottomBar = {
+            if (!deleteComplete) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .imePadding()
+                            .navigationBarsPadding()
+                    ) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            thickness = Size.divider
+                        )
+                        ResponsiveContainer(maxWidth = Size.maxContentWidth) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Space.lg, vertical = Space.md)
+                            ) {
+                                AppPrimaryButton(
+                                    text = if (isDeleting) "Deleting..." else "Delete all data forever",
+                                    onClick = { showDialog = true },
+                                    enabled = confirmText == "DELETE" && !isDeleting,
+                                    isLoading = isDeleting,
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        Column(
+        ResponsiveContainer(
+            maxWidth = Size.maxContentWidth,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (deleteComplete) {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(Space.xl),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
-                        Icons.Rounded.CheckCircle,
+                        imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(48.dp)
+                        tint = MaterialTheme.semanticColors.success,
+                        modifier = Modifier.size(Size.iconHero)
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(Space.lg))
                     Text(
-                        "All data removed.",
+                        text = "All data removed.",
                         style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(Space.xs))
                     Text(
-                        "You can now uninstall Record.",
+                        text = "You can now uninstall Record.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(Space.xl))
                     Text(
-                        "Special access (All files) can be removed in Settings > Apps > Record > Permissions.",
+                        text = "Special access (All files) can be removed in Settings > Apps > Record > Permissions.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = {
-                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.parse("package:${context.packageName}")
+                    Spacer(Modifier.height(Space.md))
+                    AppOutlinedButton(
+                        text = "Open app permissions",
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                            context.startActivity(intent)
                         }
-                        context.startActivity(intent)
-                    }) {
-                        Text("Open app permissions")
-                    }
-                    Spacer(Modifier.height(24.dp))
-                    Button(
-                        onClick = { closeAppCompletely() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Close Record")
-                    }
-                }
-                return@Scaffold
-            }
-
-            Icon(
-                Icons.Rounded.Warning,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(32.dp)
-            )
-
-            Text("This will permanently delete:", style = MaterialTheme.typography.titleMedium)
-            dataSize?.let { size ->
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DataRow("Students recorded", "${size.studentCount}")
-                        DataRow("Photos", "${size.photoCount}")
-                        DataRow("Total size", String.format("%.1f MB", size.totalMb))
-                        DataRow("Storage", FileRepository.ROOT_DIR.absolutePath)
-                        DataRow("App files", "Caches, preferences, settings")
-                    }
-                }
-            } ?: CircularProgressIndicator(modifier = Modifier.size(24.dp))
-
-            Text(
-                "To confirm, type DELETE below:",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            OutlinedTextField(
-                value = confirmText,
-                onValueChange = { confirmText = it },
-                label = { Text("Type DELETE to confirm") },
-                isError = confirmText.isNotEmpty() && confirmText != "DELETE",
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (failedPaths.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            "Could not delete some paths:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        failedPaths.forEach { path ->
-                            Text(path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { performDelete() }) {
-                            Text("Retry")
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Button(
-                onClick = { showDialog = true },
-                enabled = confirmText == "DELETE" && !isDeleting,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                )
-            ) {
-                if (isDeleting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onError,
-                        strokeWidth = 2.dp
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Deleting...")
-                } else {
-                    Text("Delete all data forever")
+                    Spacer(Modifier.height(Space.xl))
+                    AppPrimaryButton(
+                        text = "Close Record",
+                        onClick = { closeAppCompletely() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = Space.xl, vertical = Space.lg),
+                    verticalArrangement = Arrangement.spacedBy(Space.lg)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(Size.avatarSmall)
+                    )
+
+                    Text(
+                        text = "This will permanently delete:",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+
+                    dataSize?.let { size ->
+                        AppCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(Space.lg),
+                                verticalArrangement = Arrangement.spacedBy(Space.sm)
+                            ) {
+                                DataRow("Students recorded", "${size.studentCount}")
+                                DataRow("Photos", "${size.photoCount}")
+                                DataRow("Total size", String.format("%.1f MB", size.totalMb))
+                                DataRow("Storage", FileRepository.ROOT_DIR.absolutePath)
+                                DataRow("App files", "Caches, preferences, settings")
+                            }
+                        }
+                    } ?: CircularProgressIndicator(modifier = Modifier.size(Size.icon))
+
+                    Text(
+                        text = "To confirm, type DELETE below:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    AppTextField(
+                        value = confirmText,
+                        onValueChange = { confirmText = it },
+                        label = "Type DELETE to confirm",
+                        isError = confirmText.isNotEmpty() && confirmText != "DELETE",
+                        errorText = if (confirmText.isNotEmpty() && confirmText != "DELETE") {
+                            "Type DELETE in uppercase to enable deletion"
+                        } else null,
+                        clearContentDescription = "Clear confirmation"
+                    )
+
+                    if (failedPaths.isNotEmpty()) {
+                        ErrorState(
+                            title = "Could not delete some paths",
+                            description = failedPaths.joinToString("\n"),
+                            retryLabel = "Retry",
+                            onRetry = { performDelete() }
+                        )
+                    }
                 }
             }
         }
@@ -246,6 +262,7 @@ fun DeleteAllDataScreen(
     if (showDialog) {
         AlertDialog(
             onDismissRequest = { showDialog = false },
+            shape = RoundedCornerShape(Radius.xxl),
             title = { Text("Delete everything?") },
             text = { Text("This action cannot be undone. All student data, photos, and your list will be permanently deleted.") },
             confirmButton = {
@@ -266,17 +283,23 @@ fun DeleteAllDataScreen(
 
 @Composable
 private fun DataRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top
+    ) {
         Text(
-            label,
+            text = label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(0.45f)
         )
+        Spacer(Modifier.width(Space.md))
         Text(
-            value,
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurface
+            text = value,
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.55f)
         )
     }
 }

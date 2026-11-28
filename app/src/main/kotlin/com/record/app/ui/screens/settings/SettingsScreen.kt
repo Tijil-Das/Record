@@ -2,14 +2,15 @@ package com.record.app.ui.screens.settings
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,14 +18,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import com.record.app.R
 import com.record.app.data.FileRepository
 import com.record.app.data.SettingsRepository
+import com.record.app.ui.components.AppCard
+import com.record.app.ui.components.AppOutlinedButton
+import com.record.app.ui.components.AppTopBar
+import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.theme.AppTheme
+import com.record.app.ui.theme.Radius
+import com.record.app.ui.theme.Size
+import com.record.app.ui.theme.Space
+import com.record.app.ui.theme.tabular
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+// Screen goal: Configure theme, camera defaults, haptics, inspect local storage paths, or erase all data.
+// Primary action: Adjust a preference row, open folder path, or enter "Delete all data".
+// Reading order: 1st Appearance & Camera controls, 2nd About & storage paths, 3rd Danger zone.
 @Composable
 fun SettingsScreen(
     settingsRepo: SettingsRepository,
@@ -34,6 +46,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scrollState = rememberScrollState()
 
     val theme by settingsRepo.themeFlow.collectAsState(initial = AppTheme.System)
     val hapticsEnabled by settingsRepo.hapticsFlow.collectAsState(initial = true)
@@ -42,182 +55,205 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            AppTopBar(
+                title = "Settings",
+                onBack = onBack,
+                isScrolled = scrollState.value > 0
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        Column(
+        ResponsiveContainer(
+            maxWidth = Size.maxContentWidth,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Appearance
-            SettingsSectionLabel("Appearance")
-            SettingsCard {
-                SettingsRow(
-                    title = "Theme",
-                    subtitle = theme.name
-                ) {
-                    var expanded by remember { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .navigationBarsPadding()
+                    .padding(horizontal = Space.lg, vertical = Space.lg)
+            ) {
+                // Appearance
+                SettingsSectionLabel("Appearance")
+                Spacer(Modifier.height(Space.sm))
+                AppCard {
+                    var themeMenuExpanded by remember { mutableStateOf(false) }
                     Box {
-                        TextButton(onClick = { expanded = true }) { Text(theme.name) }
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        SettingsSelectorRow(
+                            title = "Theme",
+                            subtitle = theme.name,
+                            valueLabel = theme.name,
+                            onClick = { themeMenuExpanded = true }
+                        )
+                        DropdownMenu(
+                            expanded = themeMenuExpanded,
+                            onDismissRequest = { themeMenuExpanded = false }
+                        ) {
                             AppTheme.entries.forEach { t ->
                                 DropdownMenuItem(
                                     text = { Text(t.name) },
                                     onClick = {
                                         scope.launch { settingsRepo.setTheme(t) }
-                                        expanded = false
+                                        themeMenuExpanded = false
                                     }
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            // Camera & Interaction
-            SettingsSectionLabel("Camera & Controls")
-            SettingsCard {
-                SettingsRow(
-                    title = "Default flash",
-                    subtitle = when (flashMode) {
+                Spacer(Modifier.height(Space.xl))
+
+                // Camera & Interaction
+                SettingsSectionLabel("Camera and controls")
+                Spacer(Modifier.height(Space.sm))
+                AppCard {
+                    var flashMenuExpanded by remember { mutableStateOf(false) }
+                    val flashLabel = when (flashMode) {
+                        "ON" -> "On"
+                        "OFF" -> "Off"
+                        else -> "Auto"
+                    }
+                    val flashSubtitle = when (flashMode) {
                         "ON" -> "Always on"
                         "OFF" -> "Always off"
                         else -> "Auto"
                     }
-                ) {
-                    var expanded by remember { mutableStateOf(false) }
+
                     Box {
-                        TextButton(onClick = { expanded = true }) {
-                            Text(
-                                when (flashMode) {
-                                    "ON" -> "On"
-                                    "OFF" -> "Off"
-                                    else -> "Auto"
-                                }
-                            )
-                        }
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        SettingsSelectorRow(
+                            title = "Default flash",
+                            subtitle = flashSubtitle,
+                            valueLabel = flashLabel,
+                            onClick = { flashMenuExpanded = true }
+                        )
+                        DropdownMenu(
+                            expanded = flashMenuExpanded,
+                            onDismissRequest = { flashMenuExpanded = false }
+                        ) {
                             listOf("AUTO" to "Auto", "ON" to "On", "OFF" to "Off").forEach { (code, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
                                     onClick = {
                                         scope.launch { settingsRepo.setFlashMode(code) }
-                                        expanded = false
+                                        flashMenuExpanded = false
                                     }
                                 )
                             }
                         }
                     }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = Size.divider
+                    )
+                    SettingsSwitchRow(
+                        title = "Faster shooting",
+                        subtitle = "Prioritize shutter speed over maximum processing",
+                        checked = fasterShooting,
+                        onCheckedChange = { scope.launch { settingsRepo.setFasterShooting(it) } }
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = Size.divider
+                    )
+                    SettingsSwitchRow(
+                        title = "Haptic feedback",
+                        subtitle = "Vibrate on shutter, reorder, and finish",
+                        checked = hapticsEnabled,
+                        onCheckedChange = { scope.launch { settingsRepo.setHaptics(it) } }
+                    )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                SettingsSwitchRow(
-                    title = "Faster shooting",
-                    subtitle = "Prioritize shutter speed over maximum processing",
-                    checked = fasterShooting,
-                    onCheckedChange = { scope.launch { settingsRepo.setFasterShooting(it) } }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                SettingsSwitchRow(
-                    title = "Haptic feedback",
-                    subtitle = "Vibrate on shutter, reorder, and finish",
-                    checked = hapticsEnabled,
-                    onCheckedChange = { scope.launch { settingsRepo.setHaptics(it) } }
-                )
-            }
 
-            // About
-            SettingsSectionLabel("About")
-            SettingsCard {
-                SettingsRow(title = "Version", subtitle = "1.0.0") {}
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                SettingsRow(
-                    title = "List file",
-                    subtitle = FileRepository.LIST_FILE.absolutePath
-                ) {}
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                SettingsRow(
-                    title = "Student folders",
-                    subtitle = FileRepository.DATA_DIR.absolutePath
-                ) {}
-            }
+                Spacer(Modifier.height(Space.xl))
 
-            // Open folder
-            OutlinedButton(
-                onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(Uri.parse(FileRepository.ROOT_DIR.absolutePath), "resource/folder")
-                    }
-                    try {
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Path: ${FileRepository.ROOT_DIR.absolutePath}")
+                // About
+                SettingsSectionLabel("About")
+                Spacer(Modifier.height(Space.sm))
+                AppCard {
+                    SettingsInfoRow(
+                        title = "Version",
+                        subtitle = "1.0.0",
+                        isTabular = true
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = Size.divider
+                    )
+                    SettingsInfoRow(
+                        title = "List file",
+                        subtitle = FileRepository.LIST_FILE.absolutePath
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = Size.divider
+                    )
+                    SettingsInfoRow(
+                        title = "Student folders",
+                        subtitle = FileRepository.DATA_DIR.absolutePath
+                    )
+                }
+
+                Spacer(Modifier.height(Space.md))
+
+                AppOutlinedButton(
+                    text = "Open Record folder path",
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(Uri.parse(FileRepository.ROOT_DIR.absolutePath), "resource/folder")
                         }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(painter = painterResource(R.drawable.ic_folder_open), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Open Record folder path")
-            }
+                        try {
+                            context.startActivity(intent)
+                        } catch (_: Exception) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Path: ${FileRepository.ROOT_DIR.absolutePath}")
+                            }
+                        }
+                    },
+                    leadingPainter = painterResource(R.drawable.ic_folder_open),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.xl))
 
-            // Danger zone
-            SettingsSectionLabel("Danger zone", color = MaterialTheme.colorScheme.error)
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.error.copy(alpha = 0.06f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Delete all app data",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Removes all students, photos, backups, and app preferences so you can cleanly uninstall Record.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(
-                        onClick = onDeleteAllData,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Delete all data")
+                // Danger zone
+                SettingsSectionLabel("Danger zone", color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(Space.sm))
+                Surface(
+                    shape = RoundedCornerShape(Radius.lg),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(Space.lg)) {
+                        Text(
+                            text = "Delete all app data",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Spacer(Modifier.height(Space.xs))
+                        Text(
+                            text = "Removes all students, photos, backups, and app preferences so you can cleanly uninstall Record.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Spacer(Modifier.height(Space.lg))
+                        AppOutlinedButton(
+                            text = "Delete all data",
+                            onClick = onDeleteAllData,
+                            leadingIcon = Icons.Rounded.Delete,
+                            contentColor = MaterialTheme.colorScheme.error,
+                            borderColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
-            }
 
-            Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(Space.xl))
+            }
         }
     }
 }
@@ -228,43 +264,83 @@ private fun SettingsSectionLabel(
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     Text(
-        text,
+        text = text,
         style = MaterialTheme.typography.labelMedium,
         color = color,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+        modifier = Modifier.padding(horizontal = Space.xs)
     )
 }
 
 @Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(content = content)
-    }
-}
-
-@Composable
-private fun SettingsRow(
+private fun SettingsSelectorRow(
     title: String,
-    subtitle: String? = null,
-    trailing: @Composable RowScope.() -> Unit
+    subtitle: String,
+    valueLabel: String,
+    onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clickable(onClick = onClick)
+            .heightIn(min = Size.listRowMinHeight)
+            .padding(horizontal = Space.lg, vertical = Space.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        trailing()
+        Spacer(Modifier.width(Space.md))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = valueLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.width(Space.xs))
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(Size.iconSmall)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsInfoRow(
+    title: String,
+    subtitle: String,
+    isTabular: Boolean = false
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Space.lg, vertical = Space.md)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            text = subtitle,
+            style = if (isTabular) MaterialTheme.typography.bodySmall.tabular() else MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -278,15 +354,31 @@ private fun SettingsSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+            .heightIn(min = Size.listRowMinHeight)
+            .padding(horizontal = Space.lg, vertical = Space.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(Space.xs))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Spacer(Modifier.width(Space.md))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
