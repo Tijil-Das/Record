@@ -1,16 +1,12 @@
 package com.record.app.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -20,41 +16,62 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.record.app.ui.theme.LightAccent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
-fun StoragePermissionScreen(onPermissionGranted: @Composable () -> Unit) {
+fun StoragePermissionScreen(
+    onPermissionNewlyGranted: () -> Unit,
+    onPermissionGranted: @Composable () -> Unit
+) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var hasPermission by remember {
-        mutableStateOf(checkStoragePermission())
+        mutableStateOf(checkStoragePermission(context))
+    }
+    var hadPermissionInitially by remember {
+        mutableStateOf(hasPermission)
+    }
+
+    // Re-check when returning from Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowHas = checkStoragePermission(context)
+                if (nowHas && !hasPermission) {
+                    hasPermission = true
+                    onPermissionNewlyGranted()
+                } else {
+                    hasPermission = nowHas
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // For Android 11+ MANAGE_EXTERNAL_STORAGE
     val manageStorageLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        hasPermission = checkStoragePermission()
+        val nowHas = checkStoragePermission(context)
+        if (nowHas && !hadPermissionInitially) {
+            onPermissionNewlyGranted()
+        }
+        hasPermission = nowHas
     }
 
     // For Android 8-10 READ/WRITE runtime
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        hasPermission = results.values.all { it } || checkStoragePermission()
-    }
-
-    LaunchedEffect(Unit) {
-        if (!hasPermission) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                runtimePermissionLauncher.launch(
-                    arrayOf(
-                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
-                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    )
-                )
-            }
+        val nowHas = results.values.all { it } || checkStoragePermission(context)
+        if (nowHas && !hadPermissionInitially) {
+            onPermissionNewlyGranted()
         }
+        hasPermission = nowHas
     }
 
     if (hasPermission) {
@@ -81,11 +98,14 @@ fun StoragePermissionScreen(onPermissionGranted: @Composable () -> Unit) {
     }
 }
 
-fun checkStoragePermission(): Boolean {
+fun checkStoragePermission(context: android.content.Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         Environment.isExternalStorageManager()
     } else {
-        true // Legacy external storage is granted by default for lower APIs via manifest
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 }
 
@@ -98,27 +118,29 @@ private fun PermissionRationaleContent(onGrantClick: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(32.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Storage Access",
+                text = "Storage access",
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Record needs access to your device storage to save student data, " +
-                        "photos, and the list file. This app works fully offline and never uploads anything.",
+                text = "Record saves your list and student photos directly as plain files on your phone. " +
+                    "Everything stays offline and is easy to back up or move between phones.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
-                text = "All files are saved in /storage/emulated/0/Record/ which you can browse in any file manager.",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Folder: /storage/emulated/0/Record/",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
@@ -132,7 +154,7 @@ private fun PermissionRationaleContent(onGrantClick: () -> Unit) {
             ) {
                 Text(
                     text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-                        "Grant All Files Access" else "Grant Storage Access",
+                        "Allow All Files Access" else "Allow Storage Access",
                     style = MaterialTheme.typography.labelLarge
                 )
             }

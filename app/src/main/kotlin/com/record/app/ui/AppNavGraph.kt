@@ -1,6 +1,7 @@
 package com.record.app.ui
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -14,6 +15,9 @@ import com.record.app.ui.screens.list.StudentListScreen
 import com.record.app.ui.screens.recording.RecordingFlowScreen
 import com.record.app.ui.screens.settings.DeleteAllDataScreen
 import com.record.app.ui.screens.settings.SettingsScreen
+import java.net.URLDecoder
+import java.net.URLEncoder
+import kotlinx.coroutines.launch
 
 object Routes {
     const val HOME = "home"
@@ -25,8 +29,8 @@ object Routes {
     const val SETTINGS = "settings"
     const val DELETE_DATA = "deleteData"
 
-    fun recording(name: String) = "recording/${java.net.URLEncoder.encode(name, "UTF-8")}"
-    fun camera(name: String) = "camera/${java.net.URLEncoder.encode(name, "UTF-8")}"
+    fun recording(name: String) = "recording/${URLEncoder.encode(name, "UTF-8")}"
+    fun camera(name: String) = "camera/${URLEncoder.encode(name, "UTF-8")}"
 }
 
 @Composable
@@ -35,10 +39,12 @@ fun AppNavGraph(
     settingsRepo: SettingsRepository,
     appViewModel: AppViewModel,
     fasterShooting: Boolean,
+    hapticsEnabled: Boolean,
     defaultFlash: String,
     defaultLens: String
 ) {
     val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
 
     NavHost(navController = navController, startDestination = Routes.HOME) {
 
@@ -75,10 +81,11 @@ fun AppNavGraph(
         composable(Routes.STUDENT_LIST) {
             StudentListScreen(
                 viewModel = appViewModel,
+                hapticsEnabled = hapticsEnabled,
                 onStudentClick = { name ->
                     navController.navigate(Routes.recording(name))
                 },
-                onAddStudent = { navController.navigate(Routes.EDIT_LIST) },
+                onEditList = { navController.navigate(Routes.EDIT_LIST) },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -86,32 +93,37 @@ fun AppNavGraph(
         composable(Routes.EDIT_LIST) {
             EditListScreen(
                 viewModel = appViewModel,
+                hapticsEnabled = hapticsEnabled,
                 onBack = { navController.popBackStack() }
             )
         }
 
         composable(Routes.RECORDING) { backStackEntry ->
             val encodedName = backStackEntry.arguments?.getString("name") ?: ""
-            val name = java.net.URLDecoder.decode(encodedName, "UTF-8")
-            val index = appViewModel.getStudentIndex(name)
-            val total = appViewModel.listState.value.students.size
+            val name = URLDecoder.decode(encodedName, "UTF-8")
+            val index = appViewModel.getStudentIndex(name).coerceAtLeast(0)
+            val total = appViewModel.listState.value.students.size.coerceAtLeast(1)
 
             RecordingFlowScreen(
                 studentName = name,
                 studentIndex = index,
                 totalStudents = total,
                 appViewModel = appViewModel,
+                hapticsEnabled = hapticsEnabled,
                 onBack = { navController.popBackStack() },
-                onFinish = { nextName ->
-                    appViewModel.refreshStudent(name)
-                    if (nextName != null) {
-                        navController.navigate(Routes.recording(nextName)) {
-                            popUpTo(Routes.HOME)
-                        }
-                    } else {
-                        navController.navigate(Routes.HOME) {
-                            popUpTo(Routes.HOME) { inclusive = true }
-                        }
+                onJumpToStudent = { target ->
+                    navController.navigate(Routes.recording(target)) {
+                        popUpTo(Routes.HOME)
+                    }
+                },
+                onGoToList = {
+                    navController.navigate(Routes.STUDENT_LIST) {
+                        popUpTo(Routes.HOME)
+                    }
+                },
+                onFinishNext = { nextName ->
+                    navController.navigate(Routes.recording(nextName)) {
+                        popUpTo(Routes.HOME)
                     }
                 },
                 onOpenCamera = { studentName ->
@@ -122,13 +134,20 @@ fun AppNavGraph(
 
         composable(Routes.CAMERA) { backStackEntry ->
             val encodedName = backStackEntry.arguments?.getString("name") ?: ""
-            val name = java.net.URLDecoder.decode(encodedName, "UTF-8")
+            val name = URLDecoder.decode(encodedName, "UTF-8")
 
             CameraScreen(
                 studentName = name,
                 fasterShooting = fasterShooting,
+                hapticsEnabled = hapticsEnabled,
                 defaultFlash = defaultFlash,
                 defaultLens = defaultLens,
+                onFlashChanged = { flash ->
+                    scope.launch { settingsRepo.setFlashMode(flash) }
+                },
+                onLensChanged = { lens ->
+                    scope.launch { settingsRepo.setCameraLens(lens) }
+                },
                 onDone = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
@@ -145,13 +164,6 @@ fun AppNavGraph(
         composable(Routes.DELETE_DATA) {
             DeleteAllDataScreen(
                 repo = repo,
-                settingsRepo = settingsRepo,
-                onDeleted = {
-                    // After delete, pop everything and restart
-                    navController.navigate(Routes.HOME) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                },
                 onBack = { navController.popBackStack() }
             )
         }

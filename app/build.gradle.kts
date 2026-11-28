@@ -15,7 +15,7 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.record.app"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.record.app"
@@ -71,16 +71,6 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-    }
-
-    // Universal APK - no splits
-    splits {
-        abi {
-            isEnable = false
-        }
-        density {
-            isEnable = false
         }
     }
 

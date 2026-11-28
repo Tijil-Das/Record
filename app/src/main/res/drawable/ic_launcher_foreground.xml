@@ -4,7 +4,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Minimal R monogram centered inside adaptive icon safe zone -->
     <path
         android:fillColor="#0E6B63"
-        android:pathData="M32,30 L44,30 C52,30 60,34 60,44 C60,51 56,55 50,57 L62,74 L52,74 L41,58 L41,74 L32,74 Z M41,38 L41,51 L44,51 C49,51 51,48 51,44 C51,40 49,38 44,38 Z"/>
+        android:pathData="M38,32 L54,32 C62,32 68,36.5 68,44.5 C68,50.5 64.5,54.5 59,56.5 L69,76 L59.5,76 L50.5,58 L46,58 L46,76 L38,76 Z M46,39.5 L46,51 L53.5,51 C57.8,51 60,48.5 60,45 C60,41.5 57.8,39.5 53.5,39.5 Z"/>
 </vector>

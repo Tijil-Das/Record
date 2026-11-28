@@ -55,6 +55,8 @@ class FileRepository {
             File(studentFolder(name), "student.json")
     }
 
+    fun isRootInitialized(): Boolean = ROOT_DIR.exists()
+
     suspend fun ensureDirectories() = withContext(Dispatchers.IO) {
         ROOT_DIR.mkdirs()
         APP_DATA_DIR.mkdirs()
@@ -100,13 +102,14 @@ class FileRepository {
         val dir = APP_DATA_DIR
         if (!dir.exists()) return null
         val candidates = dir.listFiles()?.filter { f ->
-            f.isFile && (f.extension == "json" || f.extension == "txt" || f.extension == "csv") &&
+            val ext = f.extension.lowercase()
+            f.isFile && (ext == "json" || ext == "txt" || ext == "csv") &&
                     f.name != "list.json" && !f.name.startsWith("list.corrupt")
         } ?: return null
         if (candidates.size != 1) return null
         val candidate = candidates[0]
         return try {
-            val names = when (candidate.extension) {
+            val names = when (candidate.extension.lowercase()) {
                 "json" -> {
                     val parsed = json.decodeFromString<StudentListFile>(candidate.readText(Charsets.UTF_8))
                     parsed.students.map { it.name }
@@ -137,6 +140,7 @@ class FileRepository {
     }
 
     private fun saveListAtomic(students: List<StudentEntry>) {
+        APP_DATA_DIR.mkdirs()
         val data = StudentListFile(
             version = 1,
             updatedAt = nowIso(),
@@ -150,6 +154,16 @@ class FileRepository {
 
     suspend fun getListLastModified(): Long = withContext(Dispatchers.IO) {
         LIST_FILE.lastModified()
+    }
+
+    suspend fun getDataDirSignature(): Long = withContext(Dispatchers.IO) {
+        val dataDir = DATA_DIR
+        if (!dataDir.exists()) return@withContext 0L
+        var sig = dataDir.lastModified()
+        dataDir.listFiles()?.forEach { f ->
+            sig = sig * 31L + f.name.hashCode() + f.lastModified()
+        }
+        sig
     }
 
     suspend fun readStudent(name: String): StudentReadResult = withContext(Dispatchers.IO) {
@@ -214,9 +228,55 @@ class FileRepository {
         highest + 1
     }
 
+    suspend fun ensureStudentJsonOnPhotoSaved(name: String) = withContext(Dispatchers.IO) {
+        val folder = studentFolder(name)
+        folder.mkdirs()
+        val photos = scanPhotos(name)
+        val jsonFile = studentJsonFile(name)
+        val existing = if (jsonFile.exists()) {
+            try {
+                json.decodeFromString<StudentData>(jsonFile.readText(Charsets.UTF_8))
+            } catch (_: Exception) { null }
+        } else null
+        val updated = (existing ?: StudentData(name = name, completed = false)).copy(
+            photos = photos,
+            updatedAt = nowIso(),
+            createdAt = existing?.createdAt?.ifEmpty { nowIso() } ?: nowIso()
+        )
+        val tmpFile = File(folder, "student.json.tmp")
+        tmpFile.writeText(json.encodeToString(updated), Charsets.UTF_8)
+        tmpFile.renameTo(jsonFile)
+    }
+
     suspend fun deletePhoto(name: String, photoName: String): Boolean = withContext(Dispatchers.IO) {
         val photo = File(studentFolder(name), photoName)
         if (photo.exists()) photo.delete() else false
+    }
+
+    suspend fun backupPhotoToCache(name: String, photoName: String, cacheDir: File): File? = withContext(Dispatchers.IO) {
+        val photo = File(studentFolder(name), photoName)
+        if (!photo.exists()) return@withContext null
+        val trashDir = File(cacheDir, "undo_trash").apply { mkdirs() }
+        val backup = File(trashDir, "${System.currentTimeMillis()}_$photoName")
+        return@withContext try {
+            photo.copyTo(backup, overwrite = true)
+            backup
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun restorePhotoFromCache(name: String, photoName: String, backupFile: File): Boolean = withContext(Dispatchers.IO) {
+        if (!backupFile.exists()) return@withContext false
+        val folder = studentFolder(name).apply { mkdirs() }
+        val target = File(folder, photoName)
+        return@withContext try {
+            backupFile.copyTo(target, overwrite = true)
+            backupFile.delete()
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     suspend fun renameStudent(oldName: String, newName: String): Boolean = withContext(Dispatchers.IO) {
@@ -279,28 +339,40 @@ class FileRepository {
             ?: emptyList()
     }
 
-    suspend fun deleteAllData(context: android.content.Context) = withContext(Dispatchers.IO) {
+    suspend fun deleteAllData(context: android.content.Context): List<String> = withContext(Dispatchers.IO) {
+        val failedPaths = mutableListOf<String>()
+        fun tryDelete(target: File?, deleteDirItself: Boolean = true) {
+            if (target == null || !target.exists()) return
+            if (deleteDirItself) {
+                if (!target.deleteRecursively() && target.exists()) {
+                    failedPaths.add(target.absolutePath)
+                }
+            } else {
+                target.listFiles()?.forEach { child ->
+                    if (!child.deleteRecursively() && child.exists()) {
+                        failedPaths.add(child.absolutePath)
+                    }
+                }
+            }
+        }
+
         // 1. Delete Record/Data
-        DATA_DIR.deleteRecursively()
+        tryDelete(DATA_DIR)
         // 2. Delete Record/AppData
-        APP_DATA_DIR.deleteRecursively()
+        tryDelete(APP_DATA_DIR)
         // 3. Delete Record/ root
-        ROOT_DIR.deleteRecursively()
-        // 4. App-private files
-        context.filesDir?.deleteRecursively()
-        context.cacheDir?.deleteRecursively()
-        context.codeCacheDir?.deleteRecursively()
-        context.getExternalFilesDir(null)?.deleteRecursively()
-        context.externalCacheDir?.deleteRecursively()
-        // DataStore
-        try {
-            File(context.filesDir, "datastore").deleteRecursively()
-        } catch (_: Exception) {}
-        // SharedPreferences
-        try {
-            val spDir = File(context.applicationInfo.dataDir, "shared_prefs")
-            spDir.deleteRecursively()
-        } catch (_: Exception) {}
+        tryDelete(ROOT_DIR)
+        // 4. App-private files (delete contents of app dirs; root dirs like filesDir/cacheDir may be recreated by OS if deleted)
+        tryDelete(File(context.filesDir, "datastore"))
+        tryDelete(context.filesDir, deleteDirItself = false)
+        tryDelete(context.cacheDir, deleteDirItself = false)
+        tryDelete(context.codeCacheDir, deleteDirItself = false)
+        tryDelete(context.noBackupFilesDir, deleteDirItself = false)
+        context.getExternalFilesDirs(null).forEach { tryDelete(it) }
+        context.externalCacheDirs.forEach { tryDelete(it) }
+        tryDelete(File(context.applicationInfo.dataDir, "shared_prefs"))
+
+        failedPaths
     }
 
     suspend fun calculateDataSize(): DataSizeInfo = withContext(Dispatchers.IO) {

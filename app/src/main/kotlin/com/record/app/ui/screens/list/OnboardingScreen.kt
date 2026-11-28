@@ -7,7 +7,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,10 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.record.app.domain.DuplicateChecker
+import com.record.app.domain.NameNormalizer
 import com.record.app.ui.AppViewModel
-import com.record.app.ui.StudentUiState
+import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingScreen(
     viewModel: AppViewModel,
@@ -27,15 +30,48 @@ fun OnboardingScreen(
     val state by viewModel.listState.collectAsState()
     var newName by remember { mutableStateOf("") }
     var previewNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var nameSimilar by remember { mutableStateOf<String?>(null) }
+    var showPasteMany by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.loadList()
     }
 
-    // If list already has students, skip onboarding
     LaunchedEffect(state.students) {
         if (state.students.isNotEmpty()) {
             onListReady()
+        }
+    }
+
+    // Live debounced duplicate check against previewNames
+    LaunchedEffect(newName, previewNames) {
+        delay(150)
+        val trimmed = NameNormalizer.normalizeForDisplay(newName)
+        if (trimmed.isBlank()) {
+            nameError = null
+            nameSimilar = null
+            return@LaunchedEffect
+        }
+        val exact = DuplicateChecker.findExact(trimmed, previewNames)
+        if (exact != null || DuplicateChecker.wouldCollideFolder(trimmed, previewNames)) {
+            nameError = "\"${exact ?: trimmed}\" is already in your list"
+            nameSimilar = null
+        } else {
+            nameError = null
+            val similar = DuplicateChecker.findSimilar(trimmed, previewNames)
+            nameSimilar = similar.firstOrNull()?.let { "Similar to: $it. Is this a different person?" }
+        }
+    }
+
+    fun tryAddSingle() {
+        val display = NameNormalizer.normalizeForDisplay(newName)
+        if (display.isNotBlank() && nameError == null && display.length <= 80) {
+            previewNames = previewNames + display
+            newName = ""
+            nameError = null
+            nameSimilar = null
         }
     }
 
@@ -62,57 +98,118 @@ fun OnboardingScreen(
             )
             Spacer(Modifier.height(24.dp))
 
-            OutlinedTextField(
-                value = newName,
-                onValueChange = { if (it.length <= 80) newName = it },
-                label = { Text("Student name") },
-                trailingIcon = {
-                    IconButton(
-                        onClick = {
-                            if (newName.isNotBlank()) {
-                                previewNames = previewNames + newName.trim()
-                                newName = ""
+            if (!showPasteMany) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { if (it.length <= 80) newName = it },
+                    label = { Text("Student name") },
+                    isError = nameError != null,
+                    supportingText = {
+                        when {
+                            nameError != null -> Text(nameError!!, color = MaterialTheme.colorScheme.error)
+                            nameSimilar != null -> Text(nameSimilar!!, color = MaterialTheme.colorScheme.tertiary)
+                        }
+                    },
+                    trailingIcon = {
+                        Row {
+                            if (newName.isNotEmpty()) {
+                                IconButton(onClick = { newName = "" }) {
+                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear")
+                                }
                             }
-                        },
-                        enabled = newName.isNotBlank()
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Add")
+                            IconButton(
+                                onClick = { tryAddSingle() },
+                                enabled = newName.isNotBlank() && nameError == null
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Add")
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { tryAddSingle() }),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                val parsedLines = remember(pasteText, previewNames) {
+                    val raw = pasteText.lines()
+                        .map { NameNormalizer.normalizeForDisplay(it) }
+                        .filter { it.isNotBlank() && it.length <= 80 }
+                    val uniqueNew = mutableListOf<String>()
+                    var dups = 0
+                    for (candidate in raw) {
+                        val combined = previewNames + uniqueNew
+                        if (DuplicateChecker.isDuplicate(candidate, combined) ||
+                            DuplicateChecker.wouldCollideFolder(candidate, combined)
+                        ) {
+                            dups++
+                        } else {
+                            uniqueNew.add(candidate)
+                        }
                     }
-                },
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Words,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(onDone = {
-                    if (newName.isNotBlank()) {
-                        previewNames = previewNames + newName.trim()
-                        newName = ""
-                    }
-                }),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+                    Pair(uniqueNew, dups)
+                }
 
-            Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = pasteText,
+                    onValueChange = { pasteText = it },
+                    label = { Text("One name per line") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                if (pasteText.isNotBlank()) {
+                    Text(
+                        text = "${parsedLines.first.size} new · ${parsedLines.second} duplicates ignored",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Button(
+                    onClick = {
+                        previewNames = previewNames + parsedLines.first
+                        pasteText = ""
+                        showPasteMany = false
+                    },
+                    enabled = parsedLines.first.isNotEmpty(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Add ${parsedLines.first.size} names")
+                }
+            }
+
+            TextButton(onClick = { showPasteMany = !showPasteMany }) {
+                Text(if (showPasteMany) "Add one by one" else "Paste many")
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             if (previewNames.isNotEmpty()) {
                 Text(
                     "${previewNames.size} student${if (previewNames.size == 1) "" else "s"}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFeatureSettings = "tnum"
                 )
                 Spacer(Modifier.height(8.dp))
 
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 200.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                        .heightIn(max = 200.dp)
                 ) {
                     itemsIndexed(previewNames) { idx, name ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -136,7 +233,9 @@ fun OnboardingScreen(
                         viewModel.addStudents(previewNames)
                         onListReady()
                     },
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Save list (${previewNames.size})", style = MaterialTheme.typography.labelLarge)

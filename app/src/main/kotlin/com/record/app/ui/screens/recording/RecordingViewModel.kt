@@ -1,14 +1,21 @@
 package com.record.app.ui.screens.recording
 
-import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import com.record.app.data.FileRepository
 import com.record.app.data.StudentData
 import com.record.app.data.StudentReadResult
-import kotlinx.coroutines.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 enum class RecordingStep { Mobile, Email, Photos, Notes }
 
@@ -21,31 +28,39 @@ data class RecordingState(
     val completed: Boolean = false,
     val createdAt: String = "",
     val updatedAt: String = "",
+    val lastSavedDisplay: String = "",
     val currentStep: RecordingStep = RecordingStep.Mobile,
     val isLoading: Boolean = true,
     val corruptWarning: String? = null
 )
 
 class RecordingViewModel(
-    private val repo: FileRepository,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-) {
+    private val repo: FileRepository
+) : ViewModel() {
+
     private val _state = MutableStateFlow(RecordingState())
     val state: StateFlow<RecordingState> = _state.asStateFlow()
 
     private var saveJob: Job? = null
+    private var loadedStudentName: String? = null
 
     fun loadStudent(name: String) {
-        scope.launch(Dispatchers.IO) {
-            _state.update { it.copy(studentName = name, isLoading = true) }
+        if (loadedStudentName == name && !_state.value.isLoading) {
+            refreshPhotos()
+            return
+        }
+        loadedStudentName = name
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { RecordingState(studentName = name, isLoading = true) }
             when (val result = repo.readStudent(name)) {
                 is StudentReadResult.Success -> {
                     val data = result.data
                     val firstMissingStep = when {
+                        data.completed -> RecordingStep.Mobile
                         data.mobile.isBlank() -> RecordingStep.Mobile
                         data.email.isBlank() -> RecordingStep.Email
                         result.photos.isEmpty() -> RecordingStep.Photos
-                        else -> if (data.completed) RecordingStep.Mobile else RecordingStep.Notes
+                        else -> RecordingStep.Notes
                     }
                     _state.update {
                         it.copy(
@@ -56,6 +71,7 @@ class RecordingViewModel(
                             completed = data.completed,
                             createdAt = data.createdAt,
                             updatedAt = data.updatedAt,
+                            lastSavedDisplay = formatSavedTime(data.updatedAt),
                             currentStep = firstMissingStep,
                             isLoading = false,
                             corruptWarning = null
@@ -72,9 +88,11 @@ class RecordingViewModel(
                     }
                 }
                 is StudentReadResult.NotFound -> {
+                    val initialStep = if (result.photos.isNotEmpty()) RecordingStep.Photos else RecordingStep.Mobile
                     _state.update {
                         it.copy(
                             photos = result.photos,
+                            currentStep = initialStep,
                             isLoading = false
                         )
                     }
@@ -88,62 +106,123 @@ class RecordingViewModel(
     fun setNotes(notes: String) = _state.update { it.copy(notes = notes) }
     fun setStep(step: RecordingStep) = _state.update { it.copy(currentStep = step) }
 
-    fun saveCurrentData(completed: Boolean = false) {
+    fun saveCurrentData(forceCompleted: Boolean? = null) {
+        val current = _state.value
+        if (current.studentName.isBlank() || current.isLoading) return
         saveJob?.cancel()
-        saveJob = scope.launch(Dispatchers.IO) {
-            val s = _state.value
-            val photos = repo.scanPhotos(s.studentName)
-            _state.update { it.copy(photos = photos) }
+        saveJob = viewModelScope.launch(Dispatchers.IO) {
+            val photos = repo.scanPhotos(current.studentName)
+            val isCompleted = forceCompleted ?: current.completed
+            val hasAnyInfo = current.mobile.isNotBlank() ||
+                current.email.isNotBlank() ||
+                current.notes.isNotBlank() ||
+                photos.isNotEmpty() ||
+                isCompleted ||
+                FileRepository.studentFolder(current.studentName).exists()
+
+            if (!hasAnyInfo) return@launch
+
+            val nowIso = FileRepository.nowIso()
             val data = StudentData(
-                name = s.studentName,
-                mobile = s.mobile,
-                email = s.email,
-                notes = s.notes,
+                name = current.studentName,
+                mobile = current.mobile.trim(),
+                email = current.email.trim(),
+                notes = current.notes.trim(),
                 photos = photos,
-                completed = completed,
-                createdAt = s.createdAt,
-                updatedAt = ""
+                completed = isCompleted,
+                createdAt = current.createdAt.ifEmpty { nowIso },
+                updatedAt = nowIso
             )
             repo.saveStudent(data)
-            if (completed) {
-                _state.update { it.copy(completed = true, updatedAt = FileRepository.nowIso()) }
+            _state.update {
+                it.copy(
+                    photos = photos,
+                    completed = isCompleted,
+                    createdAt = data.createdAt,
+                    updatedAt = nowIso,
+                    lastSavedDisplay = formatSavedTime(nowIso)
+                )
             }
         }
     }
 
     fun refreshPhotos() {
-        scope.launch(Dispatchers.IO) {
-            val photos = repo.scanPhotos(_state.value.studentName)
+        val name = _state.value.studentName
+        if (name.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val photos = repo.scanPhotos(name)
             _state.update { it.copy(photos = photos) }
         }
     }
 
-    fun deletePhoto(photoName: String, onUndo: () -> Unit) {
-        scope.launch(Dispatchers.IO) {
-            val name = _state.value.studentName
+    fun deletePhotoWithBackup(photoName: String, cacheDir: File, onBackedUp: (File?) -> Unit) {
+        val name = _state.value.studentName
+        if (name.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val backup = repo.backupPhotoToCache(name, photoName, cacheDir)
             repo.deletePhoto(name, photoName)
-            refreshPhotos()
+            val photos = repo.scanPhotos(name)
+            _state.update { it.copy(photos = photos) }
+            if (FileRepository.studentFolder(name).exists()) {
+                repo.ensureStudentJsonOnPhotoSaved(name)
+            }
+            launch(Dispatchers.Main) { onBackedUp(backup) }
         }
     }
 
-    fun finish() {
-        scope.launch(Dispatchers.IO) {
-            val s = _state.value
-            val photos = repo.scanPhotos(s.studentName)
-            val data = StudentData(
-                name = s.studentName,
-                mobile = s.mobile,
-                email = s.email,
-                notes = s.notes,
-                photos = photos,
+    fun restorePhoto(photoName: String, backupFile: File) {
+        val name = _state.value.studentName
+        if (name.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.restorePhotoFromCache(name, photoName, backupFile)
+            val photos = repo.scanPhotos(name)
+            _state.update { it.copy(photos = photos) }
+            repo.ensureStudentJsonOnPhotoSaved(name)
+        }
+    }
+
+    suspend fun finishAndSaveSync() {
+        saveJob?.cancel()
+        val s = _state.value
+        if (s.studentName.isBlank()) return
+        val photos = repo.scanPhotos(s.studentName)
+        val nowIso = FileRepository.nowIso()
+        val data = StudentData(
+            name = s.studentName,
+            mobile = s.mobile.trim(),
+            email = s.email.trim(),
+            notes = s.notes.trim(),
+            photos = photos,
+            completed = true,
+            createdAt = s.createdAt.ifEmpty { nowIso },
+            updatedAt = nowIso
+        )
+        repo.saveStudent(data)
+        _state.update {
+            it.copy(
                 completed = true,
-                createdAt = s.createdAt,
-                updatedAt = ""
+                photos = photos,
+                createdAt = data.createdAt,
+                updatedAt = nowIso,
+                lastSavedDisplay = formatSavedTime(nowIso)
             )
-            repo.saveStudent(data)
-            _state.update { it.copy(completed = true, photos = photos) }
         }
     }
 
-    fun waitForPendingWrites() = runBlocking { saveJob?.join() }
+    private fun formatSavedTime(iso: String): String {
+        if (iso.isBlank()) return ""
+        return try {
+            val zdt = ZonedDateTime.parse(iso, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+            zdt.format(DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    class Factory(private val repo: FileRepository) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return RecordingViewModel(repo) as T
+        }
+    }
 }
