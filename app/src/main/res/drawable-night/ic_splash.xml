@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Optically centered R monogram using dark-theme teal accent on #0F1213 -->
+    <path
+        android:fillColor="#4FC3B5"
+        android:fillType="evenOdd"
+        android:pathData="M41.38,72.00 L41.38,36.00 L54.77,36.00 C57.22,36.00 59.38,36.44 61.26,37.33 C63.15,38.22 64.62,39.50 65.69,41.19 C66.75,42.88 67.28,44.94 67.28,47.36 C67.28,49.87 66.69,51.99 65.52,53.73 C64.34,55.47 62.75,56.74 60.76,57.55 L69.02,72.00 L61.58,72.00 L54.14,58.71 L47.95,58.71 L47.95,72.00 Z M47.95,52.91 L54.86,52.91 C56.63,52.91 58.05,52.40 59.11,51.39 C60.18,50.38 60.71,49.03 60.71,47.36 C60.71,45.68 60.18,44.33 59.11,43.32 C58.05,42.31 56.63,41.80 54.86,41.80 L47.95,41.80 Z" />
+</vector>

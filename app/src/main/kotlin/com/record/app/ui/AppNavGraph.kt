@@ -14,7 +14,6 @@ import com.record.app.data.AppSettings
 import com.record.app.data.FileRepository
 import com.record.app.data.SettingsRepository
 import com.record.app.data.StockCameraBatchManager
-import com.record.app.ui.screens.camera.CameraScreen
 import com.record.app.ui.screens.home.HomeScreen
 import com.record.app.ui.screens.list.EditListScreen
 import com.record.app.ui.screens.list.OnboardingScreen
@@ -33,14 +32,11 @@ object Routes {
     const val STUDENT_LIST = "studentList"
     const val EDIT_LIST = "editList"
     const val RECORDING = "recording/{name}"
-    const val CAMERA = "camera/{name}"
     const val MISCELLANEOUS = "miscellaneous"
-    const val MISC_CAMERA = "miscCamera"
     const val SETTINGS = "settings"
     const val DELETE_DATA = "deleteData"
 
     fun recording(name: String) = "recording/${URLEncoder.encode(name, "UTF-8")}"
-    fun camera(name: String) = "camera/${URLEncoder.encode(name, "UTF-8")}"
 }
 
 @Composable
@@ -131,29 +127,6 @@ fun AppNavGraph(
             MiscellaneousScreen(
                 repo = repo,
                 defaultKeepGalleryOriginals = settings.keepGalleryOriginals,
-                onOpenBatchCamera = { navController.navigate(Routes.MISC_CAMERA) },
-                onBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(Routes.MISC_CAMERA) {
-            CameraScreen(
-                studentName = "Miscellaneous",
-                isMiscellaneous = true,
-                fasterShooting = settings.fasterShooting,
-                hapticsEnabled = settings.hapticsEnabled,
-                defaultFlash = settings.flashMode,
-                defaultLens = settings.cameraLens,
-                volumeShutterEnabled = settings.volumeShutter,
-                jpegQuality = settings.jpegQuality,
-                lowStorageMb = settings.lowStorageMb,
-                onFlashChanged = { flash ->
-                    scope.launch { settingsRepo.setFlashMode(flash) }
-                },
-                onLensChanged = { lens ->
-                    scope.launch { settingsRepo.setCameraLens(lens) }
-                },
-                onDone = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -192,35 +165,7 @@ fun AppNavGraph(
                     navController.navigate(Routes.recording(nextName)) {
                         popUpTo(Routes.HOME)
                     }
-                },
-                onOpenCamera = { studentName ->
-                    navController.navigate(Routes.camera(studentName))
                 }
-            )
-        }
-
-        composable(Routes.CAMERA) { backStackEntry ->
-            val encodedName = backStackEntry.arguments?.getString("name") ?: ""
-            val name = URLDecoder.decode(encodedName, "UTF-8")
-
-            CameraScreen(
-                studentName = name,
-                isMiscellaneous = false,
-                fasterShooting = settings.fasterShooting,
-                hapticsEnabled = settings.hapticsEnabled,
-                defaultFlash = settings.flashMode,
-                defaultLens = settings.cameraLens,
-                volumeShutterEnabled = settings.volumeShutter,
-                jpegQuality = settings.jpegQuality,
-                lowStorageMb = settings.lowStorageMb,
-                onFlashChanged = { flash ->
-                    scope.launch { settingsRepo.setFlashMode(flash) }
-                },
-                onLensChanged = { lens ->
-                    scope.launch { settingsRepo.setCameraLens(lens) }
-                },
-                onDone = { navController.popBackStack() },
-                onBack = { navController.popBackStack() }
             )
         }
 

@@ -6,9 +6,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,8 +22,10 @@ import com.record.app.ui.components.AppPrimaryButton
 import com.record.app.ui.components.AppSecondaryButton
 import com.record.app.ui.components.AppTextField
 import com.record.app.ui.components.AppTopBar
+import com.record.app.ui.components.AvatarInitials
 import com.record.app.ui.components.EmptyState
 import com.record.app.ui.components.ResponsiveContainer
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.Motion
 import com.record.app.ui.theme.Size
 import com.record.app.ui.theme.Space
@@ -35,7 +34,7 @@ import kotlinx.coroutines.delay
 
 // Screen goal: Build the initial student list one by one or by pasting multiple names.
 // Primary action: "Save list" primary CTA anchored in the bottom bar once names are added.
-// Reading order: 1st name input / paste mode, 2nd preview list count & items, 3rd Save list button.
+// Reading order: 1st name input / paste mode, 2nd flat preview list, 3rd Save list button.
 @Composable
 fun OnboardingScreen(
     viewModel: AppViewModel,
@@ -62,7 +61,6 @@ fun OnboardingScreen(
         }
     }
 
-    // Live debounced duplicate check against previewNames
     LaunchedEffect(newName, previewNames) {
         delay(Motion.DebounceMs)
         val trimmed = NameNormalizer.normalizeForDisplay(newName)
@@ -102,9 +100,7 @@ fun OnboardingScreen(
         },
         bottomBar = {
             if (previewNames.isNotEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.background
-                ) {
+                Surface(color = MaterialTheme.colorScheme.background) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -148,21 +144,20 @@ fun OnboardingScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (previewNames.isEmpty()) Modifier.imePadding() else Modifier),
-                contentPadding = PaddingValues(
-                    start = Space.lg,
-                    end = Space.lg,
-                    top = Space.md,
-                    bottom = Space.xxl
-                )
+                contentPadding = PaddingValues(bottom = Space.xxl)
             ) {
                 item(key = "__header__") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Space.lg, vertical = Space.md)
+                    ) {
                         Text(
                             text = "Add students one by one or paste multiple names.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(Modifier.height(Space.xl))
+                        Spacer(Modifier.height(Space.lg))
 
                         if (!showPasteMany) {
                             AppTextField(
@@ -178,7 +173,7 @@ fun OnboardingScreen(
                                         enabled = newName.isNotBlank() && nameError == null,
                                         modifier = Modifier.size(Size.touchTarget)
                                     ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = "Add")
+                                        Icon(AppIcons.Add, contentDescription = "Add")
                                     }
                                 },
                                 keyboardOptions = KeyboardOptions(
@@ -232,7 +227,8 @@ fun OnboardingScreen(
                                     pasteText = ""
                                     showPasteMany = false
                                 },
-                                enabled = parsedLines.first.isNotEmpty()
+                                enabled = parsedLines.first.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
@@ -244,15 +240,13 @@ fun OnboardingScreen(
                             Text(if (showPasteMany) "Add one by one" else "Paste many names")
                         }
 
-                        Spacer(Modifier.height(Space.lg))
-
                         if (previewNames.isNotEmpty()) {
+                            Spacer(Modifier.height(Space.md))
                             Text(
                                 text = "${previewNames.size} student${if (previewNames.size == 1) "" else "s"} ready",
                                 style = MaterialTheme.typography.labelMedium.tabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(Modifier.height(Space.sm))
                         }
                     }
                 }
@@ -270,17 +264,21 @@ fun OnboardingScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = Size.buttonMinHeight)
-                                .padding(vertical = Space.xs),
+                                .heightIn(min = Size.listRowMinHeight)
+                                .padding(start = Space.lg, end = Space.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            AvatarInitials(name = name, size = Size.avatarSmall)
+                            Spacer(Modifier.width(Space.md))
                             Text(
                                 text = name,
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = Space.sm)
                             )
                             IconButton(
                                 onClick = {
@@ -289,17 +287,11 @@ fun OnboardingScreen(
                                 modifier = Modifier.size(Size.touchTarget)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
+                                    imageVector = AppIcons.Close,
                                     contentDescription = "Remove $name",
                                     modifier = Modifier.size(Size.iconSmall)
                                 )
                             }
-                        }
-                        if (idx < previewNames.lastIndex) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                thickness = Size.divider
-                            )
                         }
                     }
                 }

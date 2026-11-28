@@ -18,12 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -77,6 +71,7 @@ import com.record.app.ui.components.StockBatchReviewSheet
 import com.record.app.ui.components.StudentPickerBottomSheet
 import com.record.app.ui.components.areAnimationsReduced
 import com.record.app.ui.components.performIfEnabled
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.CameraColors
 import com.record.app.ui.theme.Elevation
 import com.record.app.ui.theme.Motion
@@ -110,8 +105,7 @@ fun RecordingFlowScreen(
     onBack: () -> Unit,
     onJumpToStudent: (String) -> Unit,
     onGoToList: () -> Unit,
-    onFinishNext: (nextStudentName: String) -> Unit,
-    onOpenCamera: (studentName: String) -> Unit
+    onFinishNext: (nextStudentName: String) -> Unit
 ) {
     val repo = remember { FileRepository() }
     val viewModel: RecordingViewModel = viewModel(
@@ -132,7 +126,6 @@ fun RecordingFlowScreen(
     var showFinishAnimation by remember { mutableStateOf(false) }
     var showAllDoneCelebration by remember { mutableStateOf(false) }
     var lowStorageDialog by remember { mutableStateOf(false) }
-    var lowStorageActionIsStockBatch by remember { mutableStateOf(true) }
     var pendingAutoAdvanceNext by remember { mutableStateOf<String?>(null) }
 
     val batchManager = remember(context) { StockCameraBatchManager(context.applicationContext) }
@@ -167,7 +160,7 @@ fun RecordingFlowScreen(
             } catch (_: ActivityNotFoundException) {
                 batchManager.clearSession()
                 activeBatchSession = null
-                snackbarHostState.showSnackbar("No camera app found — try In-app quick camera")
+                snackbarHostState.showSnackbar("No system camera app found on this device")
             } catch (e: Exception) {
                 batchManager.clearSession()
                 activeBatchSession = null
@@ -293,31 +286,18 @@ fun RecordingFlowScreen(
         return
     }
 
-    val subTitle = remember(studentIndex, totalStudents, state.lastSavedDisplay) {
-        buildString {
-            append("Student ${studentIndex + 1} of $totalStudents")
-            if (state.lastSavedDisplay.isNotEmpty()) {
-                append(" · Saved ${state.lastSavedDisplay}")
-            }
-        }
-    }
-
     Scaffold(
         topBar = {
             Column {
                 AppTopBar(
-                    title = studentName,
-                    subtitle = subTitle,
+                    title = "Student ${studentIndex + 1} of $totalStudents",
                     onBack = { handleBackPress() },
-                    leading = {
-                        AvatarInitials(name = studentName, size = Size.avatarSmall)
-                    },
                     actions = {
                         IconButton(
                             onClick = { showSwitcherSheet = true },
                             modifier = Modifier.size(Size.touchTarget)
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Switch student")
+                            Icon(AppIcons.Search, contentDescription = "Switch student")
                         }
                         var showMenu by remember { mutableStateOf(false) }
                         Box {
@@ -325,7 +305,7 @@ fun RecordingFlowScreen(
                                 onClick = { showMenu = true },
                                 modifier = Modifier.size(Size.touchTarget)
                             ) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                                Icon(AppIcons.MoreVert, contentDescription = "More options")
                             }
                             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                                 DropdownMenuItem(
@@ -345,7 +325,43 @@ fun RecordingFlowScreen(
                     }
                 )
                 ResponsiveContainer(maxWidth = Size.maxListWidth) {
-                    StepProgressBar(currentStep = state.currentStep)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Space.lg)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = Space.md),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AvatarInitials(name = studentName, size = Size.avatarLarge)
+                            Spacer(Modifier.width(Space.md))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = studentName,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (state.lastSavedDisplay.isNotEmpty()) {
+                                        "Saved at ${state.lastSavedDisplay}"
+                                    } else {
+                                        "Autosaves as you edit"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.tabular(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        StepProgressBar(currentStep = state.currentStep)
+                        Spacer(Modifier.height(Space.xs))
+                    }
                 }
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -427,21 +443,9 @@ fun RecordingFlowScreen(
                                     scope.launch {
                                         val free = repo.getAvailableStorage()
                                         if (lowStorageMb > 0 && free < lowStorageMb.toLong() * 1024 * 1024) {
-                                            lowStorageActionIsStockBatch = true
                                             lowStorageDialog = true
                                         } else {
                                             launchStockCameraBatch()
-                                        }
-                                    }
-                                },
-                                onOpenInAppCamera = {
-                                    scope.launch {
-                                        val free = repo.getAvailableStorage()
-                                        if (lowStorageMb > 0 && free < lowStorageMb.toLong() * 1024 * 1024) {
-                                            lowStorageActionIsStockBatch = false
-                                            lowStorageDialog = true
-                                        } else {
-                                            onOpenCamera(studentName)
                                         }
                                     }
                                 },
@@ -657,11 +661,7 @@ fun RecordingFlowScreen(
             confirmButton = {
                 TextButton(onClick = {
                     lowStorageDialog = false
-                    if (lowStorageActionIsStockBatch) {
-                        launchStockCameraBatch()
-                    } else {
-                        onOpenCamera(studentName)
-                    }
+                    launchStockCameraBatch()
                 }) { Text("Open camera anyway") }
             },
             dismissButton = {
@@ -798,7 +798,7 @@ private fun MobileStep(
                     onValueChange(filtered)
                 },
                 label = "Phone number",
-                leadingIcon = Icons.Rounded.Phone,
+                leadingIcon = AppIcons.Phone,
                 clearContentDescription = "Clear mobile",
                 warningText = duplicateOwner?.let { "Same number as $it" },
                 helperText = lengthHint,
@@ -848,7 +848,7 @@ private fun EmailStep(
                 value = value,
                 onValueChange = onValueChange,
                 label = "Email",
-                leadingIcon = Icons.Rounded.Email,
+                leadingIcon = AppIcons.Email,
                 clearContentDescription = "Clear email",
                 warningText = duplicateOwner?.let { "Same email as $it" },
                 keyboardOptions = KeyboardOptions(
@@ -892,7 +892,6 @@ private fun PhotosStep(
     studentName: String,
     photos: List<String>,
     onOpenStockBatchCamera: () -> Unit,
-    onOpenInAppCamera: () -> Unit,
     onPhotoClick: (Int) -> Unit,
     onDeletePhoto: (String) -> Unit,
     onRefresh: () -> Unit
@@ -935,13 +934,6 @@ private fun PhotosStep(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = Size.primaryCtaMinHeight)
-            )
-            Spacer(Modifier.height(Space.sm))
-            AppOutlinedButton(
-                text = "In-app quick camera",
-                onClick = onOpenInAppCamera,
-                leadingPainter = painterResource(R.drawable.ic_photo_camera),
-                modifier = Modifier.fillMaxWidth()
             )
 
             if (photos.isEmpty()) {
@@ -997,7 +989,7 @@ private fun PhotosStep(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = AppIcons.Close,
                                         contentDescription = "Delete photo",
                                         tint = CameraColors.OnOverlay,
                                         modifier = Modifier.size(Size.iconTiny)

@@ -13,10 +13,6 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# CameraX
--keep class androidx.camera.** { *; }
--dontwarn androidx.camera.**
-
 # Coil
 -dontwarn coil.**
 

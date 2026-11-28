@@ -22,15 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,6 +54,7 @@ import coil.request.ImageRequest
 import com.record.app.data.FileRepository
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.StudentUiState
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.CameraColors
 import com.record.app.ui.theme.Elevation
 import com.record.app.ui.theme.Motion
@@ -136,7 +128,7 @@ fun AppTopBar(
                         modifier = Modifier.size(Size.touchTarget)
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = AppIcons.ArrowBack,
                             contentDescription = "Back",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -438,7 +430,7 @@ fun AppTextField(
                                 modifier = Modifier.size(Size.touchTarget)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Clear,
+                                    imageVector = AppIcons.Close,
                                     contentDescription = clearContentDescription
                                 )
                             }
@@ -467,7 +459,7 @@ fun AppTextField(
             ) {
                 if (hasError) {
                     Icon(
-                        imageVector = Icons.Rounded.Warning,
+                        imageVector = AppIcons.Warning,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(Size.iconTiny)
@@ -475,7 +467,7 @@ fun AppTextField(
                     Spacer(Modifier.width(Space.xs))
                 } else if (hasWarning) {
                     Icon(
-                        imageVector = Icons.Rounded.Info,
+                        imageVector = AppIcons.Info,
                         contentDescription = null,
                         tint = semantic.warning,
                         modifier = Modifier.size(Size.iconTiny)
@@ -502,7 +494,7 @@ fun AppNoticeBanner(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    icon: ImageVector? = Icons.Rounded.Info,
+    icon: ImageVector? = AppIcons.Info,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null
@@ -549,7 +541,7 @@ fun AppNoticeBanner(
                         modifier = Modifier.size(Size.touchTarget)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = AppIcons.Close,
                             contentDescription = "Dismiss",
                             tint = contentColor,
                             modifier = Modifier.size(Size.iconSmall)
@@ -688,7 +680,7 @@ fun ErrorState(
         Column(modifier = Modifier.padding(Space.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Rounded.Warning,
+                    imageVector = AppIcons.Warning,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(Size.iconSmall)
@@ -807,7 +799,7 @@ fun StatusIndicator(status: StudentStatus, modifier: Modifier = Modifier) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = AppIcons.Check,
                     contentDescription = null,
                     tint = semantic.onSuccess,
                     modifier = Modifier.size(Size.iconTiny)
@@ -944,7 +936,7 @@ fun PhotoViewerDialog(
                         .size(Size.touchTarget)
                         .background(CameraColors.Scrim, CircleShape)
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close viewer", tint = CameraColors.OnOverlay)
+                    Icon(AppIcons.Close, contentDescription = "Close viewer", tint = CameraColors.OnOverlay)
                 }
 
                 Box(
@@ -977,7 +969,7 @@ fun PhotoViewerDialog(
                         .size(Size.touchTarget)
                         .background(CameraColors.Scrim, CircleShape)
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete photo", tint = CameraColors.OnOverlay)
+                    Icon(AppIcons.Delete, contentDescription = "Delete photo", tint = CameraColors.OnOverlay)
                 }
             }
         }
@@ -1026,7 +1018,7 @@ fun StudentPickerBottomSheet(
                 value = query,
                 onValueChange = { query = it },
                 label = "Search name",
-                leadingIcon = Icons.Rounded.Search,
+                leadingIcon = AppIcons.Search,
                 clearContentDescription = "Clear search"
             )
             Spacer(Modifier.height(Space.sm))
@@ -1079,13 +1071,6 @@ fun StudentPickerBottomSheet(
                             }
                             Spacer(Modifier.width(Space.sm))
                             StatusIndicator(status = student.status)
-                        }
-                        if (index < filtered.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = Size.avatarMedium + Space.lg),
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                thickness = Size.divider
-                            )
                         }
                     }
                 }

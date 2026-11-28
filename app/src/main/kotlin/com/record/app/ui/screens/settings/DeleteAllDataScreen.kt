@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +24,7 @@ import com.record.app.ui.components.AppTextField
 import com.record.app.ui.components.AppTopBar
 import com.record.app.ui.components.ErrorState
 import com.record.app.ui.components.ResponsiveContainer
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.Radius
 import com.record.app.ui.theme.Size
 import com.record.app.ui.theme.Space
@@ -148,7 +146,7 @@ fun DeleteAllDataScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = AppIcons.CheckCircle,
                         contentDescription = null,
                         tint = MaterialTheme.semanticColors.success,
                         modifier = Modifier.size(Size.iconHero)
@@ -200,7 +198,7 @@ fun DeleteAllDataScreen(
                     verticalArrangement = Arrangement.spacedBy(Space.lg)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Warning,
+                        imageVector = AppIcons.Warning,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(Size.avatarSmall)

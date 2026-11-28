@@ -1,7 +1,6 @@
 package com.record.app
 
 import android.os.Bundle
-import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,7 +13,6 @@ import com.record.app.data.SettingsRepository
 import com.record.app.ui.AppNavGraph
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StoragePermissionScreen
-import com.record.app.ui.screens.camera.VolumeShutterDispatcher
 import com.record.app.ui.theme.RecordTheme
 
 class MainActivity : ComponentActivity() {
@@ -49,18 +47,5 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            val shutter = VolumeShutterDispatcher.onVolumeShutter
-            if (shutter != null) {
-                if (event?.repeatCount == 0) {
-                    shutter()
-                }
-                return true
-            }
-        }
-        return super.onKeyDown(keyCode, event)
     }
 }

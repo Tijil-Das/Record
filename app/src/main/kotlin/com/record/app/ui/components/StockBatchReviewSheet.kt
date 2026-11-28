@@ -12,10 +12,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +29,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.record.app.data.DetectedMediaItem
 import com.record.app.data.StockBatchSession
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.CameraColors
 import com.record.app.ui.theme.Radius
 import com.record.app.ui.theme.Size
@@ -119,7 +116,7 @@ fun StockBatchReviewSheet(
                     enabled = !isScanning && !isImporting,
                     modifier = Modifier.size(Size.touchTarget)
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Rescan camera folder")
+                    Icon(AppIcons.Refresh, contentDescription = "Rescan camera folder")
                 }
             }
 
@@ -129,11 +126,11 @@ fun StockBatchReviewSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(180.dp),
+                        .height(Size.batchLoadingHeight),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(Space.xxl))
                         Spacer(Modifier.height(Space.md))
                         Text(
                             "Scanning DCIM & MediaStore...",
@@ -201,7 +198,7 @@ fun StockBatchReviewSheet(
                     columns = GridCells.Adaptive(minSize = Size.gridMinCell),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 300.dp),
+                        .heightIn(max = Size.batchGridMaxHeight),
                     horizontalArrangement = Arrangement.spacedBy(Space.sm),
                     verticalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
@@ -235,7 +232,7 @@ fun StockBatchReviewSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Rounded.PlayArrow,
+                                        AppIcons.PlayArrow,
                                         contentDescription = "Video",
                                         tint = CameraColors.OnOverlay,
                                         modifier = Modifier.size(Size.icon)
@@ -275,12 +272,12 @@ fun StockBatchReviewSheet(
                                         if (isSelected) MaterialTheme.colorScheme.primary
                                         else CameraColors.Scrim
                                     )
-                                    .border(1.5.dp, Color.White, CircleShape),
+                                    .border(Size.borderMedium, CameraColors.OnOverlay, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isSelected) {
                                     Icon(
-                                        Icons.Rounded.Check,
+                                        AppIcons.Check,
                                         contentDescription = "Selected",
                                         tint = Color.White,
                                         modifier = Modifier.size(Size.iconTiny)

@@ -40,6 +40,7 @@ object Radius {
 object Size {
     val divider = 1.dp
     val border = 1.dp
+    val borderMedium = 1.5.dp
     val borderThick = 2.dp
     val touchTarget = 48.dp
     val icon = 24.dp
@@ -68,6 +69,8 @@ object Size {
     val skeletonCircle = 44.dp
     val skeletonLineHeight = 16.dp
     val pickerSheetMaxHeight = 540.dp
+    val batchLoadingHeight = 180.dp
+    val batchGridMaxHeight = 300.dp
     val maxContentWidth = 600.dp
     val maxListWidth = 840.dp
 }

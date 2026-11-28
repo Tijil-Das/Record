@@ -15,10 +15,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,6 +24,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -44,11 +41,13 @@ import com.record.app.data.StockCameraBatchManager
 import com.record.app.ui.components.AdaptiveButtonPair
 import com.record.app.ui.components.AppOutlinedButton
 import com.record.app.ui.components.AppPrimaryButton
+import com.record.app.ui.components.AppSecondaryButton
 import com.record.app.ui.components.AppTopBar
 import com.record.app.ui.components.EmptyState
 import com.record.app.ui.components.PhotoViewerDialog
 import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.components.StockBatchReviewSheet
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.CameraColors
 import com.record.app.ui.theme.Radius
 import com.record.app.ui.theme.Size
@@ -59,13 +58,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Screen goal: Capture and review miscellaneous school photos and videos in one shared folder.
-// Primary action: Batch capture via the phone's system camera (with In-App Quick Camera fallback).
+// Primary action: Batch capture via the phone's system camera.
 // Reading order: 1st media count & folder path, 2nd captured photo/video grid, 3rd capture buttons.
 @Composable
 fun MiscellaneousScreen(
     repo: FileRepository,
     defaultKeepGalleryOriginals: Boolean = false,
-    onOpenBatchCamera: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -221,7 +219,7 @@ fun MiscellaneousScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
+                                            imageVector = AppIcons.PlayArrow,
                                             contentDescription = "Play video",
                                             tint = CameraColors.OnOverlay,
                                             modifier = Modifier.size(Size.icon)
@@ -259,7 +257,7 @@ fun MiscellaneousScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
+                                            imageVector = AppIcons.Close,
                                             contentDescription = "Delete ${item.file.name}",
                                             tint = CameraColors.OnOverlay,
                                             modifier = Modifier.size(Size.iconTiny)
@@ -295,20 +293,13 @@ fun MiscellaneousScreen(
                             )
                         },
                         second = { itemModifier ->
-                            AppPrimaryButton(
+                            AppSecondaryButton(
                                 text = "Phone video batch",
                                 onClick = { launchStockCameraBatch(isVideo = true) },
-                                leadingIcon = painterResource(R.drawable.ic_videocam),
+                                leadingPainter = painterResource(R.drawable.ic_videocam),
                                 modifier = itemModifier
                             )
                         }
-                    )
-
-                    AppOutlinedButton(
-                        text = "In-app quick camera (photo & video)",
-                        onClick = onOpenBatchCamera,
-                        leadingPainter = painterResource(R.drawable.ic_photo_camera),
-                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -456,28 +447,42 @@ private fun VideoPlayerDialog(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = Space.lg, vertical = Space.md),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.background(CameraColors.Scrim, CircleShape)
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = CameraColors.OnOverlay)
-                }
-                Text(
-                    file.name,
-                    color = CameraColors.OnOverlay,
-                    style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier
-                        .background(CameraColors.Scrim, RoundedCornerShape(Radius.md))
-                        .padding(horizontal = Space.md, vertical = Space.xs)
-                )
+                        .size(Size.touchTarget)
+                        .background(CameraColors.Scrim, CircleShape)
+                ) {
+                    Icon(AppIcons.Close, contentDescription = "Close", tint = CameraColors.OnOverlay)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = Space.sm),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = file.name,
+                        color = CameraColors.OnOverlay,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .background(CameraColors.Scrim, RoundedCornerShape(Radius.md))
+                            .padding(horizontal = Space.md, vertical = Space.xs)
+                    )
+                }
+
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.background(CameraColors.Scrim, CircleShape)
+                    modifier = Modifier
+                        .size(Size.touchTarget)
+                        .background(CameraColors.Scrim, CircleShape)
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete video", tint = CameraColors.OnOverlay)
+                    Icon(AppIcons.Delete, contentDescription = "Delete video", tint = CameraColors.OnOverlay)
                 }
             }
         }

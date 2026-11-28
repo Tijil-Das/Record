@@ -43,11 +43,6 @@ data class CompletionCriteria(
 data class AppSettings(
     val theme: AppTheme = AppTheme.System,
     val hapticsEnabled: Boolean = true,
-    val fasterShooting: Boolean = false,
-    val flashMode: String = "AUTO",
-    val cameraLens: String = "BACK",
-    val volumeShutter: Boolean = true,
-    val jpegQuality: Int = 100,
     val completionCriteria: CompletionCriteria = CompletionCriteria(),
     val autoAdvanceEnabled: Boolean = true,
     val autoAdvanceDelaySeconds: Int = 3,
@@ -60,11 +55,6 @@ class SettingsRepository(private val context: Context) {
     companion object {
         val KEY_THEME = stringPreferencesKey("theme")
         val KEY_HAPTICS = booleanPreferencesKey("haptics")
-        val KEY_FASTER_SHOOTING = booleanPreferencesKey("faster_shooting")
-        val KEY_FLASH_MODE = stringPreferencesKey("flash_mode")
-        val KEY_CAMERA_LENS = stringPreferencesKey("camera_lens")
-        val KEY_VOLUME_SHUTTER = booleanPreferencesKey("volume_shutter")
-        val KEY_JPEG_QUALITY = intPreferencesKey("jpeg_quality")
 
         val KEY_REQUIRE_MOBILE = booleanPreferencesKey("require_mobile")
         val KEY_REQUIRE_EMAIL = booleanPreferencesKey("require_email")
@@ -107,11 +97,6 @@ class SettingsRepository(private val context: Context) {
         AppSettings(
             theme = prefs.toTheme(),
             hapticsEnabled = prefs[KEY_HAPTICS] ?: true,
-            fasterShooting = prefs[KEY_FASTER_SHOOTING] ?: false,
-            flashMode = prefs[KEY_FLASH_MODE] ?: "AUTO",
-            cameraLens = prefs[KEY_CAMERA_LENS] ?: "BACK",
-            volumeShutter = prefs[KEY_VOLUME_SHUTTER] ?: true,
-            jpegQuality = prefs[KEY_JPEG_QUALITY] ?: 100,
             completionCriteria = prefs.toCompletionCriteria(),
             autoAdvanceEnabled = prefs[KEY_AUTO_ADVANCE_ENABLED] ?: true,
             autoAdvanceDelaySeconds = prefs[KEY_AUTO_ADVANCE_DELAY_SEC] ?: 3,
@@ -131,44 +116,12 @@ class SettingsRepository(private val context: Context) {
         prefs[KEY_HAPTICS] ?: true
     }
 
-    val fasterShootingFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_FASTER_SHOOTING] ?: false
-    }
-
-    val flashModeFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[KEY_FLASH_MODE] ?: "AUTO"
-    }
-
-    val cameraLensFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[KEY_CAMERA_LENS] ?: "BACK"
-    }
-
     suspend fun setTheme(theme: AppTheme) {
         context.dataStore.edit { it[KEY_THEME] = theme.name }
     }
 
     suspend fun setHaptics(enabled: Boolean) {
         context.dataStore.edit { it[KEY_HAPTICS] = enabled }
-    }
-
-    suspend fun setFasterShooting(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_FASTER_SHOOTING] = enabled }
-    }
-
-    suspend fun setFlashMode(mode: String) {
-        context.dataStore.edit { it[KEY_FLASH_MODE] = mode }
-    }
-
-    suspend fun setCameraLens(lens: String) {
-        context.dataStore.edit { it[KEY_CAMERA_LENS] = lens }
-    }
-
-    suspend fun setVolumeShutter(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_VOLUME_SHUTTER] = enabled }
-    }
-
-    suspend fun setJpegQuality(quality: Int) {
-        context.dataStore.edit { it[KEY_JPEG_QUALITY] = quality.coerceIn(50, 100) }
     }
 
     suspend fun setRequireMobile(required: Boolean) {

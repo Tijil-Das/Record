@@ -8,12 +8,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -51,6 +49,7 @@ import com.record.app.ui.components.LoadingSkeleton
 import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.components.StatusIndicator
 import com.record.app.ui.components.performIfEnabled
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.Motion
 import com.record.app.ui.theme.Radius
 import com.record.app.ui.theme.Size
@@ -63,7 +62,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 // Screen goal: Browse, search, filter, and reorder students, or tap one to record their details.
 // Primary action: Floating "Add student" FAB (or tapping a student row to enter recording flow).
-// Reading order: 1st search bar & status filter chips, 2nd student list rows & completion indicators, 3rd FAB.
+// Reading order: 1st search field & filter pills, 2nd flat divider-free student rows, 3rd FAB.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudentListScreen(
@@ -83,7 +82,6 @@ fun StudentListScreen(
     var filterChip by remember { mutableStateOf(FilterChip.All) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    // Re-read disk every time list screen opens or app comes to foreground
     LaunchedEffect(Unit) {
         viewModel.loadList(forceReload = true)
     }
@@ -138,11 +136,13 @@ fun StudentListScreen(
     }
 
     val isScrolled = if (!isSearchOrFilterActive) lazyListState.canScrollBackward else filteredListState.canScrollBackward
+    val doneCount = state.students.count { it.status == StudentStatus.Done }
 
     Scaffold(
         topBar = {
             AppTopBar(
                 title = "Students",
+                subtitle = if (state.students.isNotEmpty()) "$doneCount of ${state.students.size} recorded" else null,
                 onBack = onBack,
                 isScrolled = isScrolled,
                 actions = {
@@ -162,7 +162,7 @@ fun StudentListScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 shape = RoundedCornerShape(Radius.lg)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add student")
+                Icon(AppIcons.Add, contentDescription = "Add student")
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -198,12 +198,12 @@ fun StudentListScreen(
                     )
                 }
 
-                // Sticky search bar
+                // Persistent-label search field
                 AppTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     label = "Search students",
-                    leadingIcon = Icons.Rounded.Search,
+                    leadingIcon = AppIcons.Search,
                     clearContentDescription = "Clear search",
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
@@ -216,7 +216,7 @@ fun StudentListScreen(
                         .padding(horizontal = Space.lg, vertical = Space.sm)
                 )
 
-                // Horizontally scrollable filter chips so text never wraps or clips
+                // Tonal filter pills
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -224,18 +224,18 @@ fun StudentListScreen(
                         .padding(horizontal = Space.lg, vertical = Space.xs),
                     horizontalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
-                    FilterChipButton(
+                    FilterPill(
                         label = "All (${state.students.size})",
                         selected = filterChip == FilterChip.All,
                         onClick = { filterChip = FilterChip.All }
                     )
-                    FilterChipButton(
+                    FilterPill(
                         label = "Not done (${state.students.count { it.status != StudentStatus.Done }})",
                         selected = filterChip == FilterChip.NotDone,
                         onClick = { filterChip = FilterChip.NotDone }
                     )
-                    FilterChipButton(
-                        label = "Done (${state.students.count { it.status == StudentStatus.Done }})",
+                    FilterPill(
+                        label = "Done ($doneCount)",
                         selected = filterChip == FilterChip.Done,
                         onClick = { filterChip = FilterChip.Done }
                     )
@@ -249,6 +249,8 @@ fun StudentListScreen(
                         modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs)
                     )
                 }
+
+                Spacer(Modifier.height(Space.xs))
 
                 PullToRefreshBox(
                     isRefreshing = state.isRefreshing,
@@ -274,7 +276,7 @@ fun StudentListScreen(
                             !DuplicateChecker.wouldCollideFolder(candidate, existingNames)
 
                         EmptyState(
-                            icon = Icons.Rounded.Search,
+                            icon = AppIcons.Search,
                             title = if (searchQuery.isNotEmpty()) "No match for \"${searchQuery.trim()}\""
                             else "No students in this filter",
                             description = if (canAddFromSearch) "Add this name directly to your list."
@@ -303,7 +305,7 @@ fun StudentListScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = Space.xxxl + Space.xxxl)
                         ) {
-                            itemsIndexed(localStudents, key = { _, s -> s.name }) { index, student ->
+                            itemsIndexed(localStudents, key = { _, s -> s.name }) { _, student ->
                                 ReorderableItem(reorderState, key = student.name) { isDragging ->
                                     StudentRow(
                                         student = student,
@@ -337,13 +339,6 @@ fun StudentListScreen(
                                         ),
                                         onClick = { onStudentClick(student.name) }
                                     )
-                                    if (index < localStudents.size - 1) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = Size.avatarMedium + Space.lg + Space.md),
-                                            color = MaterialTheme.colorScheme.outlineVariant,
-                                            thickness = Size.divider
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -353,7 +348,7 @@ fun StudentListScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = Space.xxxl + Space.xxxl)
                         ) {
-                            itemsIndexed(filteredStudents, key = { _, s -> s.name }) { index, student ->
+                            itemsIndexed(filteredStudents, key = { _, s -> s.name }) { _, student ->
                                 StudentRow(
                                     student = student,
                                     searchQuery = searchQuery,
@@ -362,13 +357,6 @@ fun StudentListScreen(
                                     onDragHandle = Modifier,
                                     onClick = { onStudentClick(student.name) }
                                 )
-                                if (index < filteredStudents.size - 1) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = Size.avatarMedium + Space.lg + Space.md),
-                                        color = MaterialTheme.colorScheme.outlineVariant,
-                                        thickness = Size.divider
-                                    )
-                                }
                             }
                         }
                     }
@@ -398,23 +386,26 @@ fun StudentListScreen(
 enum class FilterChip { All, NotDone, Done }
 
 @Composable
-private fun FilterChipButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
+private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
         onClick = onClick,
-        label = {
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.heightIn(min = Size.avatarSmall)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.sm),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.tabular(),
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false
             )
-        },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-        )
-    )
+        }
+    }
 }
 
 @Composable
@@ -427,7 +418,7 @@ private fun StudentRow(
     onClick: () -> Unit
 ) {
     val highlightBg = MaterialTheme.colorScheme.primaryContainer
-    val surfaceColor = if (isDragging) {
+    val bgColor = if (isDragging) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         Color.Transparent
@@ -436,7 +427,7 @@ private fun StudentRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(surfaceColor)
+            .background(bgColor)
             .clickable { onClick() }
             .padding(
                 start = Space.lg,
@@ -459,22 +450,19 @@ private fun StudentRow(
             }
             Text(
                 text = displayName,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val summary = buildSummary(student)
-            if (summary.isNotEmpty()) {
-                Spacer(Modifier.height(Space.xs))
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                text = buildSummary(student),
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         Spacer(Modifier.width(Space.sm))
         StatusIndicator(status = student.status)
@@ -589,6 +577,13 @@ private fun buildSummary(student: StudentUiState): String {
     if (student.mobile.isNotBlank()) parts.add("Mobile")
     if (student.email.isNotBlank()) parts.add("Email")
     if (student.photos.isNotEmpty()) parts.add("${student.photos.size} photo${if (student.photos.size == 1) "" else "s"}")
+    if (parts.isEmpty()) {
+        return when (student.status) {
+            StudentStatus.Done -> "Recorded"
+            StudentStatus.Partial -> "In progress"
+            StudentStatus.NotStarted -> "Not started"
+        }
+    }
     return parts.joinToString(" · ")
 }
 

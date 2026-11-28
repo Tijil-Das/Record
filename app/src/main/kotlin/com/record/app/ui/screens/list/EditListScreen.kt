@@ -8,10 +8,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,6 +35,7 @@ import com.record.app.ui.components.AvatarInitials
 import com.record.app.ui.components.EmptyState
 import com.record.app.ui.components.ResponsiveContainer
 import com.record.app.ui.components.performIfEnabled
+import com.record.app.ui.theme.AppIcons
 import com.record.app.ui.theme.Motion
 import com.record.app.ui.theme.Radius
 import com.record.app.ui.theme.Size
@@ -50,8 +47,8 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 // Screen goal: Add, rename, remove, and reorder students in the master list.
-// Primary action: Add student field (with live duplicate validation) or drag/edit row actions.
-// Reading order: 1st add/paste student input, 2nd editable student rows with rename/delete/reorder controls.
+// Primary action: Add student field (or drag/edit row actions).
+// Reading order: 1st add/paste student input, 2nd flat editable student rows with rename/delete/reorder controls.
 @Composable
 fun EditListScreen(
     viewModel: AppViewModel,
@@ -76,7 +73,6 @@ fun EditListScreen(
     var orderBeforeDrag by remember { mutableStateOf<List<StudentUiState>?>(null) }
     val lazyListState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        // Header occupies index 0 in LazyColumn; map item index offset by 1
         val fromIdx = from.index - 1
         val toIdx = to.index - 1
         if (fromIdx in localStudents.indices && toIdx in localStudents.indices) {
@@ -90,7 +86,6 @@ fun EditListScreen(
         localStudents = state.students
     }
 
-    // Live duplicate check (debounced 150ms)
     LaunchedEffect(newName, state.students) {
         delay(Motion.DebounceMs)
         val trimmed = NameNormalizer.normalizeForDisplay(newName)
@@ -162,12 +157,11 @@ fun EditListScreen(
                     .navigationBarsPadding(),
                 contentPadding = PaddingValues(bottom = Space.xxl)
             ) {
-                // Add student section (index 0)
                 item(key = "__header__") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = Space.lg, vertical = Space.sm)
+                            .padding(horizontal = Space.lg, vertical = Space.md)
                     ) {
                         AppTextField(
                             value = newName,
@@ -182,7 +176,7 @@ fun EditListScreen(
                                     enabled = nameError == null && newName.isNotBlank(),
                                     modifier = Modifier.size(Size.touchTarget)
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "Add")
+                                    Icon(AppIcons.Add, contentDescription = "Add")
                                 }
                             },
                             keyboardOptions = KeyboardOptions(
@@ -267,7 +261,8 @@ fun EditListScreen(
                                     multipleText = ""
                                     isAddingMultiple = false
                                 },
-                                enabled = parsed.first.isNotEmpty()
+                                enabled = parsed.first.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -286,7 +281,7 @@ fun EditListScreen(
                         )
                     }
                 } else {
-                    itemsIndexed(localStudents, key = { _, s -> s.name }) { index, student ->
+                    itemsIndexed(localStudents, key = { _, s -> s.name }) { _, student ->
                         ReorderableItem(reorderState, key = student.name) { isDragging ->
                             Row(
                                 modifier = Modifier
@@ -301,22 +296,33 @@ fun EditListScreen(
                             ) {
                                 AvatarInitials(name = student.name, size = Size.avatarSmall)
                                 Spacer(Modifier.width(Space.md))
-                                Text(
-                                    text = student.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                Column(
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(vertical = Space.sm)
-                                )
+                                ) {
+                                    Text(
+                                        text = student.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (student.status != StudentStatus.NotStarted) {
+                                        Text(
+                                            text = if (student.status == StudentStatus.Done) "Recorded" else "In progress",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                                 IconButton(
                                     onClick = { renameDialogStudent = student },
                                     modifier = Modifier.size(Size.touchTarget)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Edit,
+                                        imageVector = AppIcons.Edit,
                                         contentDescription = "Rename ${student.name}",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -326,7 +332,7 @@ fun EditListScreen(
                                     modifier = Modifier.size(Size.touchTarget)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Delete,
+                                        imageVector = AppIcons.Delete,
                                         contentDescription = "Delete ${student.name}",
                                         tint = MaterialTheme.colorScheme.error
                                     )
@@ -369,13 +375,6 @@ fun EditListScreen(
                                     )
                                 }
                             }
-                            if (index < localStudents.size - 1) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = Size.avatarSmall + Space.lg + Space.md),
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                    thickness = Size.divider
-                                )
-                            }
                         }
                     }
                 }
@@ -383,7 +382,6 @@ fun EditListScreen(
         }
     }
 
-    // Delete confirmation dialog
     deleteDialogStudent?.let { student ->
         val hasData = student.status != StudentStatus.NotStarted
         val originalIdx = localStudents.indexOfFirst { it.name == student.name }
@@ -470,7 +468,6 @@ fun EditListScreen(
         )
     }
 
-    // Rename dialog
     renameDialogStudent?.let { student ->
         RenameDialog(
             oldName = student.name,

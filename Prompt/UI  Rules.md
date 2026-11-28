@@ -388,4 +388,5 @@ YYYY-MM-DD | decision | reason
 2026-11-28 | Centralized spacing, radius, size, elevation, motion, and pressScale tokens in ui/theme/Tokens.kt and Shape.kt | Eliminates inline magic numbers and 10dp/11sp rule violations
 2026-11-28 | Replaced fixed-height headers/containers/rows with adaptive min-heights, verticalScroll, FlowRow chips, and ellipsis truncation | Prevents text overflow, clipping, and icon crushing at 360dp width and up to 200% font scale
 2026-11-28 | Added contrast-verified light/dark avatar tone pairs and semantic warning/success colors with icon pairings | Ensures WCAG AA >= 4.5:1 text contrast and avoids color-only status indicators
+2026-11-28 | Optically centered Plus Jakarta Sans Bold 'R' launcher/splash icon (+dark splash accent) and unified all 27 UI icons on a 24dp rounded-stroke outlined system (AppIcons + res/drawable) | Fixes left-shifted launcher monogram, broken camera/flash paths, and mixed filled-vs-outlined icons
 ```
