@@ -3,6 +3,7 @@ package com.record.app.ui.screens.recording
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.record.app.data.CompletionCriteria
 import com.record.app.data.FileRepository
 import com.record.app.data.StudentData
 import com.record.app.data.StudentReadResult
@@ -44,7 +45,7 @@ class RecordingViewModel(
     private var saveJob: Job? = null
     private var loadedStudentName: String? = null
 
-    fun loadStudent(name: String) {
+    fun loadStudent(name: String, criteria: CompletionCriteria = CompletionCriteria()) {
         if (loadedStudentName == name && !_state.value.isLoading) {
             refreshPhotos()
             return
@@ -55,12 +56,16 @@ class RecordingViewModel(
             when (val result = repo.readStudent(name)) {
                 is StudentReadResult.Success -> {
                     val data = result.data
-                    val firstMissingStep = when {
-                        data.completed -> RecordingStep.Mobile
-                        data.mobile.isBlank() -> RecordingStep.Mobile
-                        data.email.isBlank() -> RecordingStep.Email
-                        result.photos.isEmpty() -> RecordingStep.Photos
-                        else -> RecordingStep.Notes
+                    val firstMissingStep = if (data.completed) {
+                        RecordingStep.Mobile
+                    } else {
+                        firstIncompleteStep(
+                            criteria = criteria,
+                            mobile = data.mobile,
+                            email = data.email,
+                            photosCount = result.photos.size,
+                            notes = data.notes
+                        )
                     }
                     _state.update {
                         it.copy(
@@ -88,7 +93,17 @@ class RecordingViewModel(
                     }
                 }
                 is StudentReadResult.NotFound -> {
-                    val initialStep = if (result.photos.isNotEmpty()) RecordingStep.Photos else RecordingStep.Mobile
+                    val initialStep = if (result.photos.isNotEmpty()) {
+                        RecordingStep.Photos
+                    } else {
+                        firstIncompleteStep(
+                            criteria = criteria,
+                            mobile = "",
+                            email = "",
+                            photosCount = 0,
+                            notes = ""
+                        )
+                    }
                     _state.update {
                         it.copy(
                             photos = result.photos,
@@ -97,6 +112,24 @@ class RecordingViewModel(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    companion object {
+        fun firstIncompleteStep(
+            criteria: CompletionCriteria,
+            mobile: String,
+            email: String,
+            photosCount: Int,
+            notes: String
+        ): RecordingStep {
+            return when {
+                criteria.requireMobile && mobile.isBlank() -> RecordingStep.Mobile
+                criteria.requireEmail && email.isBlank() -> RecordingStep.Email
+                criteria.requirePhotos && photosCount == 0 -> RecordingStep.Photos
+                criteria.requireNotes && notes.isBlank() -> RecordingStep.Notes
+                else -> RecordingStep.Mobile
             }
         }
     }

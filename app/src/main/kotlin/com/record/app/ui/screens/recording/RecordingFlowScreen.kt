@@ -54,6 +54,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.record.app.R
+import com.record.app.data.CompletionCriteria
 import com.record.app.data.DetectedMediaItem
 import com.record.app.data.FileRepository
 import com.record.app.data.SettingsRepository
@@ -100,10 +101,12 @@ fun RecordingFlowScreen(
     totalStudents: Int,
     appViewModel: AppViewModel,
     hapticsEnabled: Boolean = true,
+    completionCriteria: CompletionCriteria = CompletionCriteria(),
     autoAdvanceEnabled: Boolean = true,
     autoAdvanceDelaySeconds: Int = 3,
     emailDomains: List<String> = SettingsRepository.DEFAULT_EMAIL_DOMAINS,
     lowStorageMb: Int = 200,
+    defaultKeepGalleryOriginals: Boolean = false,
     onBack: () -> Unit,
     onJumpToStudent: (String) -> Unit,
     onGoToList: () -> Unit,
@@ -174,7 +177,7 @@ fun RecordingFlowScreen(
     }
 
     LaunchedEffect(studentName) {
-        viewModel.loadStudent(studentName)
+        viewModel.loadStudent(studentName, completionCriteria)
         val pending = batchManager.getActiveSession()
         if (pending != null &&
             pending.targetType == StockCameraBatchManager.TARGET_STUDENT &&
@@ -612,6 +615,7 @@ fun RecordingFlowScreen(
             isScanning = isScanningBatch,
             isImporting = isImportingBatch,
             pendingProcessingCount = pendingProcessingCount,
+            defaultKeepOriginals = defaultKeepGalleryOriginals,
             onRescan = { scanPendingBatchSession(session) },
             onReopenCamera = { launchStockCameraBatch(reuseExistingSession = true) },
             onConfirmImport = { selected, keepOriginals ->

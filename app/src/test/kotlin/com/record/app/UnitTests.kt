@@ -5,6 +5,8 @@ import com.record.app.data.SettingsRepository
 import com.record.app.data.StockCameraBatchManager
 import com.record.app.data.StudentData
 import com.record.app.data.StudentListFile
+import com.record.app.ui.screens.recording.RecordingStep
+import com.record.app.ui.screens.recording.RecordingViewModel
 import com.record.app.domain.DuplicateChecker
 import com.record.app.domain.FolderNameSanitizer
 import com.record.app.domain.NameNormalizer
@@ -251,5 +253,29 @@ class StockCameraBatchFilterTest {
         assertFalse(StockCameraBatchManager.filterExtensionAllowed("VID_1.mp4", allowVideo = false))
         assertTrue(StockCameraBatchManager.filterExtensionAllowed("VID_1.mp4", allowVideo = true))
         assertFalse(StockCameraBatchManager.filterExtensionAllowed("notes.txt", allowVideo = true))
+    }
+
+    @Test fun `firstIncompleteStep skips excluded fields`() {
+        val photosOnly = CompletionCriteria(
+            requireMobile = false,
+            requireEmail = false,
+            requirePhotos = true,
+            requireNotes = false
+        )
+        assertEquals(
+            RecordingStep.Photos,
+            RecordingViewModel.firstIncompleteStep(photosOnly, "", "", 0, "")
+        )
+
+        val mobileAndNotes = CompletionCriteria(
+            requireMobile = true,
+            requireEmail = false,
+            requirePhotos = false,
+            requireNotes = true
+        )
+        assertEquals(
+            RecordingStep.Notes,
+            RecordingViewModel.firstIncompleteStep(mobileAndNotes, "9876543210", "", 0, "")
+        )
     }
 }

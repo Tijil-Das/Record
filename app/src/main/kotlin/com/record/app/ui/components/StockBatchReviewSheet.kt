@@ -51,6 +51,7 @@ fun StockBatchReviewSheet(
     isScanning: Boolean,
     isImporting: Boolean,
     pendingProcessingCount: Int,
+    defaultKeepOriginals: Boolean = false,
     onRescan: () -> Unit,
     onReopenCamera: () -> Unit,
     onConfirmImport: (selected: List<DetectedMediaItem>, keepOriginals: Boolean) -> Unit,
@@ -60,7 +61,7 @@ fun StockBatchReviewSheet(
     var selectedKeys by remember(items) {
         mutableStateOf(items.map { it.uniqueKey }.toSet())
     }
-    var keepOriginals by remember { mutableStateOf(false) }
+    var keepOriginals by remember(session, defaultKeepOriginals) { mutableStateOf(defaultKeepOriginals) }
 
     val selectedItems = remember(items, selectedKeys) {
         items.filter { it.uniqueKey in selectedKeys }

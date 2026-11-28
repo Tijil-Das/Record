@@ -52,7 +52,8 @@ data class AppSettings(
     val autoAdvanceEnabled: Boolean = true,
     val autoAdvanceDelaySeconds: Int = 3,
     val emailDomains: List<String> = SettingsRepository.DEFAULT_EMAIL_DOMAINS,
-    val lowStorageMb: Int = 200
+    val lowStorageMb: Int = 200,
+    val keepGalleryOriginals: Boolean = false
 )
 
 class SettingsRepository(private val context: Context) {
@@ -74,6 +75,7 @@ class SettingsRepository(private val context: Context) {
         val KEY_AUTO_ADVANCE_DELAY_SEC = intPreferencesKey("auto_advance_delay_sec")
         val KEY_EMAIL_DOMAINS = stringPreferencesKey("email_domains")
         val KEY_LOW_STORAGE_MB = intPreferencesKey("low_storage_mb")
+        val KEY_KEEP_GALLERY_ORIGINALS = booleanPreferencesKey("keep_gallery_originals")
 
         val DEFAULT_EMAIL_DOMAINS = listOf("@gmail.com", "@yahoo.com", "@outlook.com")
 
@@ -114,7 +116,8 @@ class SettingsRepository(private val context: Context) {
             autoAdvanceEnabled = prefs[KEY_AUTO_ADVANCE_ENABLED] ?: true,
             autoAdvanceDelaySeconds = prefs[KEY_AUTO_ADVANCE_DELAY_SEC] ?: 3,
             emailDomains = parseEmailDomains(prefs[KEY_EMAIL_DOMAINS]),
-            lowStorageMb = prefs[KEY_LOW_STORAGE_MB] ?: 200
+            lowStorageMb = prefs[KEY_LOW_STORAGE_MB] ?: 200,
+            keepGalleryOriginals = prefs[KEY_KEEP_GALLERY_ORIGINALS] ?: false
         )
     }
 
@@ -199,6 +202,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLowStorageMb(mb: Int) {
         context.dataStore.edit { it[KEY_LOW_STORAGE_MB] = mb.coerceAtLeast(0) }
+    }
+
+    suspend fun setKeepGalleryOriginals(keep: Boolean) {
+        context.dataStore.edit { it[KEY_KEEP_GALLERY_ORIGINALS] = keep }
     }
 
     suspend fun clearAll() {

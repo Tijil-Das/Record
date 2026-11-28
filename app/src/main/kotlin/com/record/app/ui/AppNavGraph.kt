@@ -130,6 +130,7 @@ fun AppNavGraph(
         composable(Routes.MISCELLANEOUS) {
             MiscellaneousScreen(
                 repo = repo,
+                defaultKeepGalleryOriginals = settings.keepGalleryOriginals,
                 onOpenBatchCamera = { navController.navigate(Routes.MISC_CAMERA) },
                 onBack = { navController.popBackStack() }
             )
@@ -170,10 +171,12 @@ fun AppNavGraph(
                 totalStudents = total,
                 appViewModel = appViewModel,
                 hapticsEnabled = settings.hapticsEnabled,
+                completionCriteria = settings.completionCriteria,
                 autoAdvanceEnabled = settings.autoAdvanceEnabled,
                 autoAdvanceDelaySeconds = settings.autoAdvanceDelaySeconds,
                 emailDomains = settings.emailDomains,
                 lowStorageMb = settings.lowStorageMb,
+                defaultKeepGalleryOriginals = settings.keepGalleryOriginals,
                 onBack = { navController.popBackStack() },
                 onJumpToStudent = { target ->
                     navController.navigate(Routes.recording(target)) {

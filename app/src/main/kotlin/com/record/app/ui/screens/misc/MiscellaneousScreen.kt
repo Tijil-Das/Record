@@ -64,6 +64,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun MiscellaneousScreen(
     repo: FileRepository,
+    defaultKeepGalleryOriginals: Boolean = false,
     onOpenBatchCamera: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -322,6 +323,7 @@ fun MiscellaneousScreen(
             isScanning = isScanningBatch,
             isImporting = isImportingBatch,
             pendingProcessingCount = pendingProcessingCount,
+            defaultKeepOriginals = defaultKeepGalleryOriginals,
             onRescan = { scanPendingBatchSession(session) },
             onReopenCamera = {
                 launchStockCameraBatch(isVideo = false, reuseExistingSession = true)
@@ -429,7 +431,7 @@ private fun VideoPlayerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CameraColors.Background)
+                .background(CameraColors.Backdrop)
         ) {
             AndroidView(
                 factory = { ctx ->
