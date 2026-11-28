@@ -1,0 +1,11 @@
+<resources>
+    <!-- Base application theme -->
+    <style name="Theme.Record" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.Record.Main</item>
+    </style>
+
+    <style name="Theme.Record.Main" parent="Theme.Material3.DayNight.NoActionBar">
+    </style>
+</resources>

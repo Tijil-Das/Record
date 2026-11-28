@@ -1,0 +1,474 @@
+=====================================================================
+BUILD PROMPT: "Record" (Android, fully offline, sideloadable APK)
+=====================================================================
+
+You are an autonomous coding agent running on my laptop. Build a complete,
+working Android app named "Record" and give me an installable APK. Work fast,
+make sensible decisions yourself instead of asking me questions, and only stop
+when the APK is built and verified. At the end, tell me the exact APK path and
+list any assumptions you made.
+
+---------------------------------------------------------------------
+0. SUMMARY
+---------------------------------------------------------------------
+Record is a personal data-collection tool. I keep one ordered list of people
+(called "students" in the UI). I go through them one by one and, for each,
+collect: mobile number, email, photos (fast batch camera), and optional notes.
+Everything is stored as plain files in shared internal storage so it is
+portable: I can copy files between phones and the app just picks them up.
+
+The app is 100% offline. Do NOT declare the INTERNET permission. No analytics,
+no network libraries, no cloud, no accounts.
+
+---------------------------------------------------------------------
+1. TECH STACK (fixed, do not deviate)
+---------------------------------------------------------------------
+- Kotlin, Jetpack Compose, Material 3 (heavily customized, see section 9)
+- Single-activity, Navigation Compose, ViewModel + StateFlow
+- CameraX (camera-core, camera2, lifecycle, view) for the in-app camera
+- Coil (with downsampling) for showing photos
+- kotlinx.serialization (JSON) for files
+- Drag-and-drop reordering: use a well-known Compose reorderable library or
+  write a small custom one. It must feel smooth with haptic feedback.
+- NO Room or SQLite. NO hidden database. The files on disk ARE the database.
+- minSdk 26, targetSdk 34 (or latest stable), compileSdk latest stable
+- Gradle Kotlin DSL, R8 minify on for release
+- App id: com.record.app   |   App name shown on launcher: Record
+- Portrait-first, but must not crash on rotation (camera screen may allow
+  landscape; keep state through rotation).
+
+---------------------------------------------------------------------
+2. STORAGE (most important part, read carefully)
+---------------------------------------------------------------------
+Root folder (shared internal storage, visible in any file manager):
+
+  /storage/emulated/0/Record/
+      AppData/     <- the list file lives here
+      Data/        <- one folder per recorded student
+
+Use plain java.io.File on Environment.getExternalStorageDirectory() + "/Record".
+Do NOT use MediaStore, SAF pickers or app-private folders for this data.
+
+PERMISSIONS (the app is sideloaded, so Play Store policy does not apply):
+- Android 11+ (API 30+): request MANAGE_EXTERNAL_STORAGE ("All files access").
+  Show a friendly first-run screen explaining why, with one button that opens
+  Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION for this package.
+  When the user returns, re-check and continue automatically.
+- Android 10: requestLegacyExternalStorage="true" + READ/WRITE_EXTERNAL_STORAGE.
+- Android 8-9: READ/WRITE_EXTERNAL_STORAGE runtime request.
+- CAMERA runtime permission, requested only when opening the camera the first
+  time, with a short rationale.
+- The app must never crash if a permission is missing; show the permission
+  screen instead.
+
+Create Record/, Record/AppData/ and Record/Data/ automatically on first launch
+(only after storage permission is granted).
+
+2.1 THE LIST FILE  (Record/AppData/list.json)
+-------------------------------------------------
+Format (pretty-printed, UTF-8):
+
+{
+  "version": 1,
+  "updatedAt": "2025-01-31T10:15:00+05:30",
+  "students": [
+    { "name": "Aarav Sharma" },
+    { "name": "Diya Patel" }
+  ]
+}
+
+Order of the array = order of the list.
+
+PORTABILITY / TOLERANT READING:
+- I may build this file on another phone and drop it into AppData. The app
+  must read it with NO conflicts or crashes.
+- Re-read the file from disk every time the app comes to the foreground and
+  every time the list screen opens (compare lastModified; reload if changed).
+  Provide pull-to-refresh too. Never rely on a cached copy as the source of truth.
+- Be lenient: ignore unknown JSON fields, accept missing "version" or
+  "updatedAt", trim whitespace, collapse repeated spaces, normalize Unicode (NFC).
+- If list.json is missing but exactly one other .json / .txt / .csv file exists
+  in AppData, import it (.txt/.csv = one name per line, first CSV column, skip
+  header-like first line only if it equals "name") and save as list.json.
+- If the file contains duplicate names (case-insensitive after normalization),
+  keep the first, drop the rest, and show a one-time snackbar:
+  "2 duplicate names were ignored".
+- If the JSON is corrupted, do NOT overwrite it. Back it up as
+  list.corrupt-<timestamp>.json, show a clear message with "Start fresh" and
+  "Try again" buttons.
+- All writes are ATOMIC: write to list.json.tmp, then rename over list.json.
+
+2.2 STUDENT DATA  (Record/Data/<Student Name>/)
+-------------------------------------------------
+- A folder is created for a student ONLY when the first piece of info for that
+  student is saved (even if just one field). Not-yet-started students have no folder.
+- Folder name = the student's name, sanitized for the filesystem (replace
+  / \ : * ? " < > | and control chars with "_", trim, remove trailing dots/spaces,
+  max ~100 chars). Keep a clean, human-readable name.
+- Inside the folder:
+    student.json     <- all data except the photos
+    1.jpg, 2.jpg, 3.jpg ...   <- photos, numbered sequentially
+
+student.json (pretty-printed, UTF-8):
+
+{
+  "version": 1,
+  "name": "Aarav Sharma",
+  "mobile": "9876543210",
+  "email": "aarav@example.com",
+  "notes": "Prefers evening calls",
+  "photos": ["1.jpg", "2.jpg", "3.jpg"],
+  "completed": true,
+  "createdAt": "2025-01-31T10:20:00+05:30",
+  "updatedAt": "2025-01-31T10:24:30+05:30"
+}
+
+Rules:
+- "completed" = true once I reach the final step and press Finish (notes may be
+  empty). Partial students have completed=false but still keep their folder.
+- The photos folder contents are the source of truth for photos: always scan the
+  folder for files named <number>.jpg and show those. The "photos" array in the
+  JSON is informational and must be refreshed on save, never trusted blindly.
+- Photo numbering: next number = (highest existing number) + 1. Never reuse or
+  overwrite. If I delete 2.jpg, do not renumber the others (avoids conflicts);
+  new photos continue after the highest number.
+- Missing student.json but folder has photos -> still treat the student as
+  partially recorded; recreate student.json when something is saved.
+- Corrupt student.json -> back up as student.corrupt-<timestamp>.json, start a
+  fresh one, tell me with a snackbar. Never crash, never silently lose data.
+- Atomic writes (temp file + rename) for student.json too.
+
+PORTABILITY OF DATA:
+- No cache of status or index anywhere. On every list load, scan Record/Data and
+  read each student.json to derive done / partial / not-started. If I copy a
+  student folder from another phone into Record/Data, that student must
+  immediately appear as done (if it is in the list) after refresh.
+- Folders in Data whose name matches nobody in the list ("orphans"): show a
+  dismissible banner on the list screen: "3 recorded folders are not in your
+  list. Add them?" with one button that appends them to the list (using the
+  "name" from student.json, falling back to the folder name). Never delete them.
+- Match list names to folders by sanitized-name comparison, case-insensitive.
+- Large number of students (500+) must still be fast: scan on a background
+  dispatcher, show skeleton/placeholder while loading.
+
+---------------------------------------------------------------------
+3. THE LIST: "PRE-MAKE LIST" (build/edit the master list)
+---------------------------------------------------------------------
+- There is exactly ONE list. No multi-list management.
+- First run with no list: onboarding screen "Create your list" with a name field,
+  an Add button (also IME action Done), and the list building up below. Also a
+  "Paste many" option: a multi-line box, one name per line, previews how many
+  new names / duplicates were found before adding.
+- List editing screen (reachable any time from Home and from the list tab):
+    * Add student (name)
+    * Edit/rename a student: renames the Data folder and updates student.json
+      "name" too. Must check for conflicts first (duplicate name or folder
+      collision) and refuse with a clear message if it would overwrite anything.
+    * Delete a student from the list: ask confirmation. If that student has
+      recorded data, offer two clear choices: "Remove from list only (keep data
+      folder)" and "Remove and delete data". Default is keep.
+    * Drag-and-drop reorder with a drag handle, haptic tick on pick up and drop,
+      auto-scroll near the edges, smooth animation. Order is saved immediately
+      to list.json. Dragging is disabled (handles hidden) while a search or filter is active,
+      with a hint explaining why.
+    * Undo snackbar after every delete and reorder.
+- All edits are saved to disk immediately (no Save button).
+
+NAME = UID (duplicate prevention):
+- The student's name is the unique ID. Uniqueness check is case-insensitive,
+  ignores leading/trailing/repeated spaces, ignores accents differences ONLY
+  for the comparison if easy (otherwise just NFC + case-insensitive), and also
+  rejects any name whose sanitized folder name collides with an existing one.
+- Check live while typing (debounced ~150 ms). If it already exists show an
+  inline error under the field: "Aarav Sharma is already in your list" plus a
+  button "Go to Aarav Sharma" that scrolls to / opens it. Disable the Add button
+  while invalid. Also show "similar name" hint (not blocking) when the typed
+  name is very close to an existing one (e.g. edit distance <= 1) so I don't add
+  typo-duplicates: "Similar to: Aarav Sharma. Is this a different person?"
+- Names must be non-empty and at most 80 chars.
+
+---------------------------------------------------------------------
+4. HOME SCREEN
+---------------------------------------------------------------------
+- Big progress summary: "12 of 40 recorded" with a progress ring or bar.
+- Primary button: START (large, bottom or hero).
+    * No list yet -> goes to "Create your list".
+    * List exists -> opens the recording flow with the FIRST NOT-DONE student in
+      list order (a student who is partial/incomplete counts as not done, and
+      opens on the first step that still has missing data). The button shows who is
+      next: "Start with Diya Patel".
+    * Everyone done -> button becomes "All done. Review list".
+- Secondary: "Pick another student" (quick search sheet), "Edit list",
+  "Settings".
+- Show the next-up student in a card with their avatar initials.
+- Show the orphan-folder banner here too when relevant.
+
+---------------------------------------------------------------------
+5. STUDENT PICKER / LIST SCREEN
+---------------------------------------------------------------------
+- Full list in saved order. Each row: avatar with initials, name, secondary line
+  that summarises what is collected (e.g. "Mobile . Email . 4 photos") and a
+  status indicator:
+    * Done = filled GREEN circle with white check mark
+    * Partial = amber half-ring (some info saved, not finished)
+    * Not started = empty outlined circle
+- Sticky search bar at the top: instant, case-insensitive, matches anywhere in
+  the name, highlights the matched text, works with the keyboard open, clear
+  button, shows "No match. Add 'xyz' to the list?" with a one-tap add button
+  (applies the duplicate rules above). Pressing the keyboard Search/Done on a
+  single result opens it.
+- Filter chips: All (n) / Not done (n) / Done (n). Counts update live.
+- Tap a student -> opens the recording flow for that student, resuming at the
+  first step with missing data.
+- Quick add FAB ("Add student") available here and in the picker sheet.
+- Fast scrolling for big lists (scrollbar / alphabet jump optional).
+- Pull to refresh re-reads disk.
+
+---------------------------------------------------------------------
+6. RECORDING FLOW (step by step, "Next, Next")
+---------------------------------------------------------------------
+Header always shows student name, avatar and "Student 5 of 40" (position in the list),
+plus a step indicator (4 dots or a segmented bar): Mobile > Email > Photos > Notes.
+
+Steps:
+ 1. MOBILE
+    - Field opens the NUMERIC KEYPAD (KeyboardType.Phone or Number, never the
+      alphabet keyboard). Auto-focus the field and open the keyboard on entering the step.
+    - Accept digits, "+", spaces; strip everything else live. Show a gentle
+      validation (e.g. 7 to 15 digits) but allow "Skip".
+    - Soft warning (not blocking) if this number is already used by another student:
+      "Same number as Diya Patel".
+ 2. EMAIL
+    - Email keyboard (KeyboardType.Email), no autocorrect, no autocapitalize.
+    - Lenient validation, allow Skip. Quick chips for common domains (@gmail.com, @yahoo.com, @outlook.com) that append to what's typed.
+    - Soft warning for duplicate email used by another student.
+ 3. PHOTOS
+    - Big "Open camera" button; below it a grid of photos already taken for this
+      student (see section 7). Tap a photo -> full-screen viewer.
+    - Allow Skip.
+ 4. NOTES (optional)
+    - Multi-line text field, default keyboard. Clearly labelled "Optional".
+    - Button "Finish" (not "Next") on this step.
+
+Behaviour:
+- Bottom bar: Back (text button) and Next (filled button) always in thumb reach.
+  IME action "Next" moves to the next step; the "Next" button is also enabled
+  when a field is empty (label changes to "Skip" while the step is empty).
+- AUTOSAVE: every step saves to student.json the moment I press Next/Skip/Back
+  or leave the app (and debounce-save while typing). The student folder is
+  created at first save. Closing the app mid-way never loses typed data.
+- Leaving the flow with unsaved typing: no prompt needed because autosave
+  handles it; show nothing scary.
+- FINISH: sets completed=true, saves, shows a short success animation (check
+  mark, haptic), then AUTOMATICALLY moves to the NEXT NOT-DONE student after
+  this one in list order (wrapping to earlier not-done students only after the
+  end of the list). Show a toast-like bar "Saved Aarav. Next: Diya Patel" with
+  an Undo/"Stay here" option for 3 seconds.
+- If no not-done students remain: celebration screen "All 40 recorded" with a
+  button to the list.
+- A "Skip student" action in the overflow menu moves to the next student
+  without changing anything.
+- Student switcher in the top bar (search icon) to jump to another student
+  quickly at any time.
+- Editing a done student later: open from the list, all steps editable, finish again.
+
+---------------------------------------------------------------------
+7. CAMERA (critical: must be fast, and best quality)
+---------------------------------------------------------------------
+DO NOT use the system camera Intent (ACTION_IMAGE_CAPTURE). It returns after one
+photo and slows me down. Build our OWN camera screen with CameraX:
+
+- Full-screen live preview (PreviewView). Screen stays open after every shutter
+  press so I can shoot 8 to 10 photos (or more) back to back.
+- Big shutter button at the bottom centre, with press animation and haptic tick.
+  Also let the hardware VOLUME UP/DOWN keys act as the shutter.
+- Capture pipeline:
+    * ImageCapture use case; request the HIGHEST available resolution
+      (ResolutionSelector with highest resolution strategy, 4:3 aspect).
+    * JPEG quality 100.
+    * Default capture mode = CAPTURE_MODE_MAXIMIZE_QUALITY for best overall
+      photo quality. Measure: if the typical shutter-to-saved time on the test device is
+      clearly slow (> ~1.2 s), make a Settings toggle "Faster shooting"
+      (MINIMIZE_LATENCY) and default to whichever gives good quality while keeping
+      the shutter responsive. Mention your choice in the final report.
+    * Never block the shutter: queue captures and write them to disk in the
+      background. The shutter button must be tappable again immediately (allow
+      multiple in-flight captures, use a bounded queue/executor).
+    * Save each photo DIRECTLY into the student's folder as the next number
+      (1.jpg, 2.jpg...). Reserve the number atomically at capture time using a
+      thread-safe counter initialised from the highest existing file number, so
+      rapid taps never collide. Write to <n>.jpg.tmp then rename to <n>.jpg
+      so half-written files are never seen.
+    * Create the student folder (and student.json) if the very first photo is the first
+      data for this student.
+    * Correct orientation via EXIF/targetRotation so photos are upright.
+- Controls:
+    * Flip camera button (front/back), remembering the last used lens.
+    * Tap-to-focus with a focus ring animation, auto-focus reset after a few seconds.
+    * Pinch-to-zoom plus a small zoom indicator (1x, 2x). 
+    * Flash button cycling Auto / On / Off, DEFAULT = Auto. Hidden if no flash.
+    * Live counter badge on the thumbnail: "7 photos".
+- Bottom-left: thumbnail strip of photos taken in THIS session (last one shown
+  larger). Tapping opens a quick viewer with delete so I can retake a bad one
+  without leaving the camera.
+- Top bar: back/close arrow, student name, DONE button. 
+- DONE returns ALL photos taken to the app in one go (they are already saved on
+  disk; just pop back and refresh the grid). Back/close behaves the same
+  (nothing is lost, photos stay saved). Wait for any in-flight writes to
+  finish before returning (show a tiny spinner if needed).
+- Keep screen on while the camera is open. Handle permission denial, camera in
+  use, camera unavailable, no space left, and lifecycle (app backgrounded)
+  gracefully with clear messages.
+- Photos grid in the Photos step: square thumbnails (use downsampled decode,
+  never load full-resolution JPEGs into the grid), photo count, tap opens the
+  full-screen viewer: swipe between photos, pinch to zoom, double-tap zoom,
+  delete button (with undo snackbar), photo number label ("3 of 9").
+- Also offer "Add from gallery" is NOT needed. Keep it camera only.
+
+---------------------------------------------------------------------
+8. SETTINGS + "DELETE ALL APP DATA"
+---------------------------------------------------------------------
+Settings screen: camera defaults (flash, faster shooting), haptics on/off,
+theme (System / Light / Dark), "About" (version, storage paths shown as text),
+a button "Open Record folder path" showing the paths, and the DANGER ZONE.
+
+DANGER ZONE: "Delete all app data"
+- Purpose: wipe EVERYTHING the app has ever created, except the installed app
+  itself, so I can then uninstall it and leave the least footprint on the phone.
+- Show a summary first: number of students recorded, number of photos, total
+  size in MB, and the folder paths that will be removed.
+- Require explicit confirmation: first a dialog, then I must type DELETE in a
+  text field before the red button is enabled.
+- What it deletes:
+    1. /storage/emulated/0/Record/Data  (everything inside)
+    2. /storage/emulated/0/Record/AppData  (list.json, backups, everything)
+    3. The /storage/emulated/0/Record folder itself
+    4. App-private files: filesDir, cacheDir, codeCacheDir, externalFilesDir(s),
+       externalCacheDir(s), no_backup dir, DataStore / SharedPreferences, CameraX
+       caches, temp files
+- Show a progress indicator while deleting, handle failures (report any path
+  that could not be deleted, with a retry button).
+- After success: show "All data removed. You can now uninstall Record." and
+  then close the app completely (finishAndRemoveTask + exit) WITHOUT
+  recreating any folder or preference afterwards. The app must not re-create
+  Record/ on that run or on the next launch until I complete the first-run
+  setup again deliberately.
+- Make sure nothing in the app writes data anywhere other than the places listed
+  above, so that this wipe is truly complete. Add allowBackup="false" and
+  disable auto-backup/data extraction so no cloud backup copy exists.
+- Do not delete the APK or the installed app. 
+- Add a short text after the wipe: "Special access (All files) can be removed in
+  Settings > Apps > Record > Permissions" with a button to open that screen, since
+  an app cannot revoke that permission by itself.
+
+---------------------------------------------------------------------
+9. UI / UX DESIGN DIRECTION (spend real effort here)
+---------------------------------------------------------------------
+Goal: a calm, professional, premium utility app. It must NOT look like a default
+Material template or generic AI-generated UI. Think of the quality bar of
+Google Contacts, Apple Reminders, Things 3, Linear mobile, Notion Calendar.
+
+Design system (implement as a proper theme, not scattered values):
+- Style: minimal, content-first, generous whitespace, big readable type,
+  quiet colours, one confident accent. No gradients on backgrounds, no neon, no
+  purple-blue "AI" look, no emoji in the UI, no stock illustrations.
+- Colour (light): background warm off-white #F6F5F2, surface #FFFFFF, ink text
+  #14181F, secondary text #5F6773, hairline dividers #E6E4DE, 
+  accent deep teal #0E6B63 (buttons, active states, focus), 
+  success green #1F9D57 (done ticks), warning amber #D98E04, error #C93B3B.
+- Colour (dark): background #0F1213, surface #171B1D, elevated #1F2427, ink
+  #ECEFF1, secondary #9AA4AB, accent #4FC3B5, success #3DBE7A.
+  Check contrast (WCAG AA minimum) for all text.
+- Typography: bundle ONE modern font in the APK (e.g. Inter or Plus Jakarta Sans,
+  as res/font, since there is no internet at runtime). Scale: Large title 32/
+  semibold, Title 22, Body 16, Caption 13. Numbers use tabular figures.
+- Shape and spacing: 8pt grid; corner radius 16 for cards/sheets, 12 for fields,
+  full for pills and avatars. 
+- Lists: clean rows with hairline dividers, NOT heavy cards with shadows. Min
+  row height 64dp, tap targets >= 48dp, avatar initials in soft tinted circles
+  (deterministic colour from the name, muted palette of 8 tones).
+- Icons: one consistent set (Material Symbols Rounded or Lucide), outlined, 24dp.
+- Buttons: large (56dp) filled primary buttons, text buttons for secondary.
+  Primary actions in the bottom thumb zone.
+- Text fields: outlined or filled-tonal with floating labels, clear error and
+  helper text, clear (x) button, proper keyboard types and IME actions.
+- Motion: subtle and quick (150 to 250 ms). Shared transitions between list and
+  flow, animated step progress, check-mark draw animation on Finish, spring
+  physics on drag-and-drop. Haptics on meaningful events (shutter, drop, finish).
+  Respect "reduce animations" system setting.
+- Camera screen: black UI, translucent controls, oversized shutter (80dp), icons
+  with subtle shadows for legibility on any scene, no clutter.
+- Empty states: short, calm, helpful copy with one clear action (no cartoons).
+- Edge-to-edge layout with proper insets, system bars handled, dark mode, large
+  font scaling (up to 200%) without clipping, TalkBack labels on every control,
+  one-handed reachability.
+- Splash: Android 12 SplashScreen API, plain background + simple app mark.
+- App icon: custom adaptive icon (vector). A simple, distinctive mark (e.g. a
+  rounded square with a dot/check or a minimal "R" monogram) in the accent teal
+  on off-white. Include monochrome themed icon layer.
+- Microcopy: short, friendly, plain English, no jargon, no exclamation spam.
+
+Additional UX safety nets (because I forget things):
+- Never allow duplicate names (section 3). 
+- Everything autosaves. No "unsaved changes" fear.
+- Every destructive action has confirmation and/or Undo.
+- The Home screen always tells me exactly what is next.
+- Show "last saved" time subtly in the flow header.
+- Prevent accidental back-press exits from the flow without saving (autosave covers it);
+  double-back-to-exit on Home.
+- Screen stays awake only in camera; otherwise normal.
+- If storage is almost full (< 200 MB), warn before opening the camera.
+- Handle low-level errors with human messages and a "Copy details" button on
+  unexpected errors; never show a stack trace or crash dialog.
+
+---------------------------------------------------------------------
+10. ENGINEERING REQUIREMENTS
+---------------------------------------------------------------------
+- Clean architecture but not over-engineered: data layer (FileRepository for list
+  + students + photos), domain helpers (NameNormalizer, FolderNameSanitizer,
+  DuplicateChecker), UI layer (screens + ViewModels). 
+- All file I/O on Dispatchers.IO, never on the main thread. 
+- Unit tests for: name normalization, duplicate detection, folder sanitization,
+  list parsing (valid, missing fields, duplicates, corrupt), photo numbering. 
+- Keep dependencies minimal; no unused libraries. 
+- ProGuard/R8 rules so kotlinx.serialization and CameraX keep working in release.
+- Version name 1.0.0, versionCode 1.
+
+---------------------------------------------------------------------
+11. BUILD + DELIVERY (do this yourself)
+---------------------------------------------------------------------
+- If the Android SDK / JDK 17 are missing on this laptop, install or configure
+  what is needed (command line tools, platform, build-tools) and proceed. 
+- Create a signing keystore (record/keystore, store the password in a local
+  keystore.properties that is git-ignored) and produce a SIGNED RELEASE APK that
+  can be sideloaded directly: ./gradlew assembleRelease. A universal APK (no
+  splits, no AAB needed). 
+- Copy the final APK to the project root as Record-1.0.0.apk.
+- Run unit tests and a lint pass; fix errors.
+- If an emulator or device is available over adb, install and smoke-test: first run
+  permission flow, create list, add duplicate (must be blocked), drag reorder,
+  start flow, numeric keypad on mobile, camera batch of 8+ photos in one session,
+  verify files appear in /sdcard/Record/Data/<name>/ as 1.jpg.. plus student.json,
+  copy a list.json into AppData and verify it loads, then run "Delete all app
+  data" and verify /sdcard/Record is completely gone.
+- If no device is available, say so clearly in the final report and list what
+  was not tested on real hardware.
+
+FINAL REPORT (short): APK path, how to install, what was tested, choices you
+made (camera mode, any assumptions), and any known limitations.
+
+---------------------------------------------------------------------
+12. DEFAULT ASSUMPTIONS (do not ask, just follow)
+---------------------------------------------------------------------
+- UI wording uses "students" for the people in the list (define it as a single
+  string resource so I can rename it to "friends" in one place).
+- "Start" opens the first NOT-DONE student in list order.
+- A student counts as DONE once Finish is pressed on the last step. Partially
+  filled students show an amber partial indicator but still keep their folder.
+- Photo files are .jpg named 1.jpg, 2.jpg, ... with no zero-padding.
+- Single list file name is list.json inside Record/AppData.
+- Mobile, email, photos and notes can each be skipped; nothing is mandatory
+  except the student's name.
+=====================================================================
+END OF PROMPT
+=====================================================================

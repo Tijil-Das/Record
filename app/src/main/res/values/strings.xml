@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Record</string>
+    <!-- Entity name - change here to rename throughout the app -->
+    <string name="entity_name_singular">student</string>
+    <string name="entity_name_plural">students</string>
+    <string name="entity_name_singular_cap">Student</string>
+    <string name="entity_name_plural_cap">Students</string>
+</resources>
