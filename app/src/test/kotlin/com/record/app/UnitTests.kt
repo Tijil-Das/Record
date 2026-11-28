@@ -2,6 +2,7 @@ package com.record.app
 
 import com.record.app.data.CompletionCriteria
 import com.record.app.data.SettingsRepository
+import com.record.app.data.StockCameraBatchManager
 import com.record.app.data.StudentData
 import com.record.app.data.StudentListFile
 import com.record.app.domain.DuplicateChecker
@@ -224,5 +225,31 @@ class CompletionCriteriaTest {
             SettingsRepository.DEFAULT_EMAIL_DOMAINS,
             SettingsRepository.parseEmailDomains("   ")
         )
+    }
+}
+
+class StockCameraBatchFilterTest {
+    @Test fun `excludes screenshots thumbnails pending trashed and Record folder`() {
+        assertTrue(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/Screenshots/Screenshot_1.png", "Screenshot_1.png"))
+        assertTrue(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/.thumbnails/123.jpg", "123.jpg"))
+        assertTrue(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/Camera/.pending-123-IMG.jpg", ".pending-123-IMG.jpg"))
+        assertTrue(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/Camera/.trashed-123-IMG.jpg", ".trashed-123-IMG.jpg"))
+        assertTrue(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/Record/Data/Aarav/1.jpg", "1.jpg"))
+        assertTrue(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/Camera/IMG_1.jpg.tmp", "IMG_1.jpg.tmp"))
+    }
+
+    @Test fun `allows normal OEM camera paths across Samsung Pixel Xiaomi`() {
+        assertFalse(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/Camera/20261128_175000.jpg", "20261128_175000.jpg"))
+        assertFalse(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/Camera/PXL_20261128_120000.jpg", "PXL_20261128_120000.jpg"))
+        assertFalse(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/Live focus/PORTRAIT_01.heic", "PORTRAIT_01.heic"))
+        assertFalse(StockCameraBatchManager.isExcludedCameraPath("/storage/emulated/0/DCIM/100ANDRO/DSC_001.JPG", "DSC_001.JPG"))
+    }
+
+    @Test fun `filterExtensionAllowed respects allowVideo flag`() {
+        assertTrue(StockCameraBatchManager.filterExtensionAllowed("IMG_1.jpg", allowVideo = false))
+        assertTrue(StockCameraBatchManager.filterExtensionAllowed("IMG_1.HEIC", allowVideo = false))
+        assertFalse(StockCameraBatchManager.filterExtensionAllowed("VID_1.mp4", allowVideo = false))
+        assertTrue(StockCameraBatchManager.filterExtensionAllowed("VID_1.mp4", allowVideo = true))
+        assertFalse(StockCameraBatchManager.filterExtensionAllowed("notes.txt", allowVideo = true))
     }
 }

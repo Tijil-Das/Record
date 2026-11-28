@@ -1,15 +1,19 @@
 package com.record.app.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.record.app.data.AppSettings
 import com.record.app.data.FileRepository
 import com.record.app.data.SettingsRepository
+import com.record.app.data.StockCameraBatchManager
 import com.record.app.ui.screens.camera.CameraScreen
 import com.record.app.ui.screens.home.HomeScreen
 import com.record.app.ui.screens.list.EditListScreen
@@ -48,6 +52,26 @@ fun AppNavGraph(
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val batchManager = remember(context) { StockCameraBatchManager(context.applicationContext) }
+
+    // If Android killed our process while the stock camera app was open, restore the target screen cleanly
+    LaunchedEffect(Unit) {
+        val pendingSession = batchManager.getActiveSession()
+        if (pendingSession != null) {
+            if (pendingSession.targetType == StockCameraBatchManager.TARGET_MISC) {
+                navController.navigate(Routes.MISCELLANEOUS) {
+                    launchSingleTop = true
+                }
+            } else if (pendingSession.targetType == StockCameraBatchManager.TARGET_STUDENT &&
+                pendingSession.targetName.isNotBlank()
+            ) {
+                navController.navigate(Routes.recording(pendingSession.targetName)) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
 
     NavHost(navController = navController, startDestination = Routes.HOME) {
 

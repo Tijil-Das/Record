@@ -1,13 +1,10 @@
 package com.record.app.ui.screens.misc
 
-import android.Manifest
-import android.content.pm.PackageManager
+import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.widget.MediaController
 import android.widget.VideoView
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,20 +28,19 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.record.app.R
+import com.record.app.data.DetectedMediaItem
 import com.record.app.data.FileRepository
-import com.record.app.data.MiscMediaItem
+import com.record.app.data.StockBatchSession
+import com.record.app.data.StockCameraBatchManager
 import com.record.app.ui.components.AdaptiveButtonPair
 import com.record.app.ui.components.AppOutlinedButton
 import com.record.app.ui.components.AppPrimaryButton
@@ -52,6 +48,7 @@ import com.record.app.ui.components.AppTopBar
 import com.record.app.ui.components.EmptyState
 import com.record.app.ui.components.PhotoViewerDialog
 import com.record.app.ui.components.ResponsiveContainer
+import com.record.app.ui.components.StockBatchReviewSheet
 import com.record.app.ui.theme.CameraColors
 import com.record.app.ui.theme.Radius
 import com.record.app.ui.theme.Size
@@ -62,7 +59,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Screen goal: Capture and review miscellaneous school photos and videos in one shared folder.
-// Primary action: "Quick camera" button in the bottom thumb zone (with Phone photo/video fallbacks).
+// Primary action: Batch capture via the phone's system camera (with In-App Quick Camera fallback).
 // Reading order: 1st media count & folder path, 2nd captured photo/video grid, 3rd capture buttons.
 @Composable
 fun MiscellaneousScreen(
@@ -75,13 +72,19 @@ fun MiscellaneousScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val gridState = rememberLazyGridState()
+    val batchManager = remember(context) { StockCameraBatchManager(context.applicationContext) }
 
-    var mediaItems by remember { mutableStateOf<List<MiscMediaItem>>(emptyList()) }
+    var mediaItems by remember { mutableStateOf<List<com.record.app.data.MiscMediaItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var photoViewerStartIndex by remember { mutableStateOf<Int?>(null) }
     var activeVideo by remember { mutableStateOf<File?>(null) }
-    var pendingSystemFile by remember { mutableStateOf<File?>(null) }
-    var pendingSystemLaunchAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    // Stock camera batch review state
+    var activeBatchSession by remember { mutableStateOf<StockBatchSession?>(null) }
+    var detectedBatchItems by remember { mutableStateOf<List<DetectedMediaItem>>(emptyList()) }
+    var pendingProcessingCount by remember { mutableIntStateOf(0) }
+    var isScanningBatch by remember { mutableStateOf(false) }
+    var isImportingBatch by remember { mutableStateOf(false) }
 
     fun reloadMedia() {
         scope.launch {
@@ -90,84 +93,59 @@ fun MiscellaneousScreen(
         }
     }
 
-    LaunchedEffect(Unit) { reloadMedia() }
+    fun scanPendingBatchSession(session: StockBatchSession) {
+        activeBatchSession = session
+        isScanningBatch = true
+        scope.launch {
+            val result = batchManager.scanSessionWithSettlement(session)
+            detectedBatchItems = result.items
+            pendingProcessingCount = result.pendingCount
+            isScanningBatch = false
+        }
+    }
+
+    fun launchStockCameraBatch(isVideo: Boolean, reuseExistingSession: Boolean = false) {
+        scope.launch {
+            val existing = if (reuseExistingSession) batchManager.getActiveSession() else null
+            val session = existing ?: batchManager.startSession(
+                targetType = StockCameraBatchManager.TARGET_MISC,
+                targetName = "Miscellaneous",
+                allowVideo = true
+            )
+            try {
+                context.startActivity(batchManager.buildCameraIntent(isVideo = isVideo))
+            } catch (_: ActivityNotFoundException) {
+                batchManager.clearSession()
+                activeBatchSession = null
+                snackbarHostState.showSnackbar("No camera app found — try In-App Quick Camera")
+            } catch (e: Exception) {
+                batchManager.clearSession()
+                activeBatchSession = null
+                snackbarHostState.showSnackbar("Could not open camera: ${e.message ?: "error"}")
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        reloadMedia()
+        val pending = batchManager.getActiveSession()
+        if (pending != null && pending.targetType == StockCameraBatchManager.TARGET_MISC) {
+            scanPendingBatchSession(pending)
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 reloadMedia()
+                val pending = batchManager.getActiveSession()
+                if (pending != null && pending.targetType == StockCameraBatchManager.TARGET_MISC) {
+                    scanPendingBatchSession(pending)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // System Camera app launchers saving directly into Record/Data/Miscellaneous/
-    val systemPhotoLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture()
-    ) { saved ->
-        val file = pendingSystemFile
-        pendingSystemFile = null
-        if (!saved && file != null && file.length() == 0L) {
-            file.delete()
-        }
-        reloadMedia()
-    }
-
-    val systemVideoLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CaptureVideo()
-    ) { saved ->
-        val file = pendingSystemFile
-        pendingSystemFile = null
-        if (!saved && file != null && file.length() == 0L) {
-            file.delete()
-        }
-        reloadMedia()
-    }
-
-    val cameraPermForSystemLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val action = pendingSystemLaunchAction
-        pendingSystemLaunchAction = null
-        if (granted) {
-            action?.invoke()
-        } else {
-            scope.launch { snackbarHostState.showSnackbar("Camera permission is needed") }
-        }
-    }
-
-    fun launchSystemCamera(isVideo: Boolean) {
-        val trigger: () -> Unit = {
-            scope.launch {
-                try {
-                    val targetFile = repo.createMiscTargetFile(isVideo = isVideo)
-                    pendingSystemFile = targetFile
-                    val uri = FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        targetFile
-                    )
-                    if (isVideo) {
-                        systemVideoLauncher.launch(uri)
-                    } else {
-                        systemPhotoLauncher.launch(uri)
-                    }
-                } catch (e: Exception) {
-                    pendingSystemFile?.delete()
-                    pendingSystemFile = null
-                    snackbarHostState.showSnackbar("Could not open phone camera: ${e.message ?: "error"}")
-                }
-            }
-        }
-
-        val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-        if (hasCam) {
-            trigger()
-        } else {
-            pendingSystemLaunchAction = trigger
-            cameraPermForSystemLauncher.launch(Manifest.permission.CAMERA)
-        }
     }
 
     val photoCount = mediaItems.count { !it.isVideo }
@@ -203,7 +181,7 @@ fun MiscellaneousScreen(
                         EmptyState(
                             iconPainter = painterResource(R.drawable.ic_photo_camera),
                             title = "No school media yet",
-                            description = "Photos and videos save directly to Record/Data/Miscellaneous."
+                            description = "Use the phone camera to shoot a batch of photos or videos, then move them into Record/Data/Miscellaneous."
                         )
                     }
                 } else {
@@ -306,34 +284,75 @@ fun MiscellaneousScreen(
                         .padding(horizontal = Space.lg, vertical = Space.md),
                     verticalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
-                    AppPrimaryButton(
-                        text = "Quick camera (photo & video)",
-                        onClick = onOpenBatchCamera,
-                        leadingIcon = painterResource(R.drawable.ic_photo_camera),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
                     AdaptiveButtonPair(
                         first = { itemModifier ->
-                            AppOutlinedButton(
-                                text = "Phone photo",
-                                onClick = { launchSystemCamera(isVideo = false) },
-                                leadingPainter = painterResource(R.drawable.ic_photo_camera),
+                            AppPrimaryButton(
+                                text = "Phone photo batch",
+                                onClick = { launchStockCameraBatch(isVideo = false) },
+                                leadingIcon = painterResource(R.drawable.ic_photo_camera),
                                 modifier = itemModifier
                             )
                         },
                         second = { itemModifier ->
-                            AppOutlinedButton(
-                                text = "Phone video",
-                                onClick = { launchSystemCamera(isVideo = true) },
-                                leadingPainter = painterResource(R.drawable.ic_videocam),
+                            AppPrimaryButton(
+                                text = "Phone video batch",
+                                onClick = { launchStockCameraBatch(isVideo = true) },
+                                leadingIcon = painterResource(R.drawable.ic_videocam),
                                 modifier = itemModifier
                             )
                         }
                     )
+
+                    AppOutlinedButton(
+                        text = "In-app quick camera (photo & video)",
+                        onClick = onOpenBatchCamera,
+                        leadingPainter = painterResource(R.drawable.ic_photo_camera),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
+    }
+
+    activeBatchSession?.let { session ->
+        StockBatchReviewSheet(
+            session = session,
+            targetLabel = "Record/Data/Miscellaneous",
+            items = detectedBatchItems,
+            isScanning = isScanningBatch,
+            isImporting = isImportingBatch,
+            pendingProcessingCount = pendingProcessingCount,
+            onRescan = { scanPendingBatchSession(session) },
+            onReopenCamera = {
+                launchStockCameraBatch(isVideo = false, reuseExistingSession = true)
+            },
+            onConfirmImport = { selected, keepOriginals ->
+                isImportingBatch = true
+                scope.launch {
+                    val result = batchManager.importSelectedMedia(
+                        session = session,
+                        selectedItems = selected,
+                        keepOriginals = keepOriginals,
+                        repo = repo
+                    )
+                    isImportingBatch = false
+                    activeBatchSession = null
+                    detectedBatchItems = emptyList()
+                    reloadMedia()
+                    val verb = if (keepOriginals) "Copied" else "Moved"
+                    val msg = buildString {
+                        append("$verb ${result.importedCount} item${if (result.importedCount == 1) "" else "s"} to Miscellaneous")
+                        if (result.failedCount > 0) append(" (${result.failedCount} failed)")
+                    }
+                    snackbarHostState.showSnackbar(msg)
+                }
+            },
+            onDiscard = {
+                batchManager.clearSession()
+                activeBatchSession = null
+                detectedBatchItems = emptyList()
+            }
+        )
     }
 
     photoViewerStartIndex?.let { startIdx ->
@@ -393,7 +412,7 @@ private fun MiscVideoThumb(file: File, modifier: Modifier = Modifier) {
             modifier = modifier
         )
     } else {
-        Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
+        Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant))
     }
 }
 
@@ -410,7 +429,7 @@ private fun VideoPlayerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CameraColors.Backdrop)
+                .background(CameraColors.Background)
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -435,40 +454,26 @@ private fun VideoPlayerDialog(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = Space.lg, vertical = Space.md),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(Size.touchTarget)
-                        .background(CameraColors.Scrim, CircleShape)
+                    modifier = Modifier.background(CameraColors.Scrim, CircleShape)
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = CameraColors.OnOverlay)
                 }
-
-                Box(
+                Text(
+                    file.name,
+                    color = CameraColors.OnOverlay,
+                    style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = Space.sm),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = file.name,
-                        color = CameraColors.OnOverlay,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .background(CameraColors.Scrim, RoundedCornerShape(Radius.md))
-                            .padding(horizontal = Space.md, vertical = Space.xs)
-                    )
-                }
-
+                        .background(CameraColors.Scrim, RoundedCornerShape(Radius.md))
+                        .padding(horizontal = Space.md, vertical = Space.xs)
+                )
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier
-                        .size(Size.touchTarget)
-                        .background(CameraColors.Scrim, CircleShape)
+                    modifier = Modifier.background(CameraColors.Scrim, CircleShape)
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = "Delete video", tint = CameraColors.OnOverlay)
                 }

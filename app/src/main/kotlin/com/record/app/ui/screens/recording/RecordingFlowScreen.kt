@@ -1,5 +1,6 @@
 package com.record.app.ui.screens.recording
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
@@ -53,11 +54,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.record.app.R
+import com.record.app.data.DetectedMediaItem
 import com.record.app.data.FileRepository
 import com.record.app.data.SettingsRepository
+import com.record.app.data.StockBatchSession
+import com.record.app.data.StockCameraBatchManager
+import com.record.app.domain.NameNormalizer
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.components.AppNoticeBanner
+import com.record.app.ui.components.AppOutlinedButton
 import com.record.app.ui.components.AppPrimaryButton
 import com.record.app.ui.components.AppSecondaryButton
 import com.record.app.ui.components.AppTextField
@@ -66,6 +72,7 @@ import com.record.app.ui.components.AvatarInitials
 import com.record.app.ui.components.EmptyState
 import com.record.app.ui.components.PhotoViewerDialog
 import com.record.app.ui.components.ResponsiveContainer
+import com.record.app.ui.components.StockBatchReviewSheet
 import com.record.app.ui.components.StudentPickerBottomSheet
 import com.record.app.ui.components.areAnimationsReduced
 import com.record.app.ui.components.performIfEnabled
@@ -122,17 +129,75 @@ fun RecordingFlowScreen(
     var showFinishAnimation by remember { mutableStateOf(false) }
     var showAllDoneCelebration by remember { mutableStateOf(false) }
     var lowStorageDialog by remember { mutableStateOf(false) }
+    var lowStorageActionIsStockBatch by remember { mutableStateOf(true) }
     var pendingAutoAdvanceNext by remember { mutableStateOf<String?>(null) }
+
+    val batchManager = remember(context) { StockCameraBatchManager(context.applicationContext) }
+    var activeBatchSession by remember { mutableStateOf<StockBatchSession?>(null) }
+    var detectedBatchItems by remember { mutableStateOf<List<DetectedMediaItem>>(emptyList()) }
+    var pendingProcessingCount by remember { mutableIntStateOf(0) }
+    var isScanningBatch by remember { mutableStateOf(false) }
+    var isImportingBatch by remember { mutableStateOf(false) }
+
+    fun scanPendingBatchSession(session: StockBatchSession) {
+        viewModel.setStep(RecordingStep.Photos)
+        activeBatchSession = session
+        isScanningBatch = true
+        scope.launch {
+            val result = batchManager.scanSessionWithSettlement(session)
+            detectedBatchItems = result.items
+            pendingProcessingCount = result.pendingCount
+            isScanningBatch = false
+        }
+    }
+
+    fun launchStockCameraBatch(reuseExistingSession: Boolean = false) {
+        scope.launch {
+            val existing = if (reuseExistingSession) batchManager.getActiveSession() else null
+            val session = existing ?: batchManager.startSession(
+                targetType = StockCameraBatchManager.TARGET_STUDENT,
+                targetName = studentName,
+                allowVideo = false
+            )
+            try {
+                context.startActivity(batchManager.buildCameraIntent(isVideo = false))
+            } catch (_: ActivityNotFoundException) {
+                batchManager.clearSession()
+                activeBatchSession = null
+                snackbarHostState.showSnackbar("No camera app found — try In-app quick camera")
+            } catch (e: Exception) {
+                batchManager.clearSession()
+                activeBatchSession = null
+                snackbarHostState.showSnackbar("Could not open phone camera: ${e.message ?: "error"}")
+            }
+        }
+    }
 
     LaunchedEffect(studentName) {
         viewModel.loadStudent(studentName)
+        val pending = batchManager.getActiveSession()
+        if (pending != null &&
+            pending.targetType == StockCameraBatchManager.TARGET_STUDENT &&
+            NameNormalizer.normalize(pending.targetName) == NameNormalizer.normalize(studentName)
+        ) {
+            scanPendingBatchSession(pending)
+        }
     }
 
     // Refresh photos and autosave on lifecycle transitions
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, studentName) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> viewModel.refreshPhotos()
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.refreshPhotos()
+                    val pending = batchManager.getActiveSession()
+                    if (pending != null &&
+                        pending.targetType == StockCameraBatchManager.TARGET_STUDENT &&
+                        NameNormalizer.normalize(pending.targetName) == NameNormalizer.normalize(studentName)
+                    ) {
+                        scanPendingBatchSession(pending)
+                    }
+                }
                 Lifecycle.Event.ON_PAUSE -> viewModel.saveCurrentData()
                 else -> {}
             }
@@ -355,10 +420,22 @@ fun RecordingFlowScreen(
                             RecordingStep.Photos -> PhotosStep(
                                 studentName = studentName,
                                 photos = state.photos,
-                                onOpenCamera = {
+                                onOpenStockBatchCamera = {
                                     scope.launch {
                                         val free = repo.getAvailableStorage()
                                         if (lowStorageMb > 0 && free < lowStorageMb.toLong() * 1024 * 1024) {
+                                            lowStorageActionIsStockBatch = true
+                                            lowStorageDialog = true
+                                        } else {
+                                            launchStockCameraBatch()
+                                        }
+                                    }
+                                },
+                                onOpenInAppCamera = {
+                                    scope.launch {
+                                        val free = repo.getAvailableStorage()
+                                        if (lowStorageMb > 0 && free < lowStorageMb.toLong() * 1024 * 1024) {
+                                            lowStorageActionIsStockBatch = false
                                             lowStorageDialog = true
                                         } else {
                                             onOpenCamera(studentName)
@@ -527,6 +604,46 @@ fun RecordingFlowScreen(
         )
     }
 
+    activeBatchSession?.let { session ->
+        StockBatchReviewSheet(
+            session = session,
+            targetLabel = studentName,
+            items = detectedBatchItems,
+            isScanning = isScanningBatch,
+            isImporting = isImportingBatch,
+            pendingProcessingCount = pendingProcessingCount,
+            onRescan = { scanPendingBatchSession(session) },
+            onReopenCamera = { launchStockCameraBatch(reuseExistingSession = true) },
+            onConfirmImport = { selected, keepOriginals ->
+                isImportingBatch = true
+                scope.launch {
+                    val result = batchManager.importSelectedMedia(
+                        session = session,
+                        selectedItems = selected,
+                        keepOriginals = keepOriginals,
+                        repo = repo
+                    )
+                    isImportingBatch = false
+                    activeBatchSession = null
+                    detectedBatchItems = emptyList()
+                    viewModel.refreshPhotos()
+                    appViewModel.refreshStudent(studentName)
+                    val verb = if (keepOriginals) "Copied" else "Moved"
+                    val msg = buildString {
+                        append("$verb ${result.importedCount} photo${if (result.importedCount == 1) "" else "s"}")
+                        if (result.failedCount > 0) append(" (${result.failedCount} failed)")
+                    }
+                    snackbarHostState.showSnackbar(msg)
+                }
+            },
+            onDiscard = {
+                batchManager.clearSession()
+                activeBatchSession = null
+                detectedBatchItems = emptyList()
+            }
+        )
+    }
+
     if (lowStorageDialog) {
         AlertDialog(
             onDismissRequest = { lowStorageDialog = false },
@@ -536,7 +653,11 @@ fun RecordingFlowScreen(
             confirmButton = {
                 TextButton(onClick = {
                     lowStorageDialog = false
-                    onOpenCamera(studentName)
+                    if (lowStorageActionIsStockBatch) {
+                        launchStockCameraBatch()
+                    } else {
+                        onOpenCamera(studentName)
+                    }
                 }) { Text("Open camera anyway") }
             },
             dismissButton = {
@@ -766,7 +887,8 @@ private fun EmailStep(
 private fun PhotosStep(
     studentName: String,
     photos: List<String>,
-    onOpenCamera: () -> Unit,
+    onOpenStockBatchCamera: () -> Unit,
+    onOpenInAppCamera: () -> Unit,
     onPhotoClick: (Int) -> Unit,
     onDeletePhoto: (String) -> Unit,
     onRefresh: () -> Unit
@@ -803,12 +925,19 @@ private fun PhotosStep(
             Spacer(Modifier.height(Space.lg))
 
             AppSecondaryButton(
-                text = "Open camera",
-                onClick = onOpenCamera,
+                text = "Open phone camera (batch)",
+                onClick = onOpenStockBatchCamera,
                 leadingPainter = painterResource(R.drawable.ic_photo_camera),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = Size.primaryCtaMinHeight)
+            )
+            Spacer(Modifier.height(Space.sm))
+            AppOutlinedButton(
+                text = "In-app quick camera",
+                onClick = onOpenInAppCamera,
+                leadingPainter = painterResource(R.drawable.ic_photo_camera),
+                modifier = Modifier.fillMaxWidth()
             )
 
             if (photos.isEmpty()) {
