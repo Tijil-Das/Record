@@ -15,4 +15,3 @@ keystore.properties
 *.keystore
 keystore/
 *.apk
-!Record-1.0.0.apk
