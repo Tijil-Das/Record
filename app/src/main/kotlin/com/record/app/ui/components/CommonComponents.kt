@@ -97,6 +97,7 @@ fun PhotoViewerDialog(
     studentName: String,
     photos: List<String>,
     initialIndex: Int,
+    folderOverride: File? = null,
     onDeletePhoto: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -123,7 +124,7 @@ fun PhotoViewerDialog(
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val photoName = photos[page]
-                val photoFile = File(FileRepository.studentFolder(studentName), photoName)
+                val photoFile = File(folderOverride ?: FileRepository.studentFolder(studentName), photoName)
                 var scale by remember(photoName) { mutableFloatStateOf(1f) }
                 var offset by remember(photoName) { mutableStateOf(Offset.Zero) }
 

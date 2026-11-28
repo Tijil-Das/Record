@@ -236,7 +236,7 @@ class AppViewModel(
             val added = mutableListOf<String>()
             for (raw in names) {
                 val display = NameNormalizer.normalizeForDisplay(raw)
-                if (display.isBlank() || display.length > 80) continue
+                if (display.isBlank() || display.length > 80 || display.equals("Miscellaneous", ignoreCase = true)) continue
                 val combined = current + added
                 if (!DuplicateChecker.isDuplicate(display, combined) &&
                     !DuplicateChecker.wouldCollideFolder(display, combined)
@@ -254,6 +254,9 @@ class AppViewModel(
         val displayName = NameNormalizer.normalizeForDisplay(name)
         if (displayName.isBlank()) return AddStudentResult.Empty
         if (displayName.length > 80) return AddStudentResult.TooLong
+        if (displayName.equals("Miscellaneous", ignoreCase = true)) {
+            return AddStudentResult.Duplicate("Miscellaneous (reserved folder)")
+        }
         val current = _listState.value.students.map { it.name }
         val existing = DuplicateChecker.findExact(displayName, current)
         if (existing != null) return AddStudentResult.Duplicate(existing)
@@ -290,6 +293,9 @@ class AppViewModel(
         val displayName = NameNormalizer.normalizeForDisplay(newName)
         if (displayName.isBlank()) return AddStudentResult.Empty
         if (displayName.length > 80) return AddStudentResult.TooLong
+        if (displayName.equals("Miscellaneous", ignoreCase = true)) {
+            return AddStudentResult.Duplicate("Miscellaneous (reserved folder)")
+        }
         val current = _listState.value.students.map { it.name }
         val others = current.filter { NameNormalizer.normalize(it) != NameNormalizer.normalize(oldName) }
         val existing = DuplicateChecker.findExact(displayName, others)

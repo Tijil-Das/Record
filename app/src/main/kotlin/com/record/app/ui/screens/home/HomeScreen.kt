@@ -43,6 +43,7 @@ fun HomeScreen(
     onStartRecording: (String) -> Unit,
     onEditList: () -> Unit,
     onStudentList: () -> Unit,
+    onMiscellaneous: () -> Unit,
     onSettings: () -> Unit,
     onCreateList: () -> Unit
 ) {
@@ -273,21 +274,19 @@ fun HomeScreen(
                     }
                 }
 
-                if (state.isInitialized) {
+                if (state.isInitialized && totalCount > 0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (totalCount > 0) {
-                            OutlinedButton(
-                                onClick = { showPickerSheet = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Pick another", style = MaterialTheme.typography.labelMedium)
-                            }
+                        OutlinedButton(
+                            onClick = { showPickerSheet = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Pick another", style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
                             onClick = onEditList,
@@ -296,12 +295,31 @@ fun HomeScreen(
                                 .height(48.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text(
-                                if (totalCount == 0) "Create list" else "Edit list",
-                                style = MaterialTheme.typography.labelMedium
-                            )
+                            Text("Edit list", style = MaterialTheme.typography.labelMedium)
                         }
                     }
+                }
+
+                // Miscellaneous school photos & videos
+                OutlinedButton(
+                    onClick = {
+                        if (!state.isInitialized) {
+                            viewModel.initializeFirstRunStorage()
+                        }
+                        onMiscellaneous()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_photo_camera),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Miscellaneous (School media)", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

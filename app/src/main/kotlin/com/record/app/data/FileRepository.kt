@@ -35,6 +35,8 @@ class FileRepository {
             get() = File(ROOT_DIR, "AppData")
         val DATA_DIR: File
             get() = File(ROOT_DIR, "Data")
+        val MISCELLANEOUS_DIR: File
+            get() = File(DATA_DIR, "Miscellaneous")
         val LIST_FILE: File
             get() = File(APP_DATA_DIR, "list.json")
 
@@ -317,7 +319,7 @@ class FileRepository {
         val dataDir = DATA_DIR
         if (!dataDir.exists()) return@withContext emptyList()
         dataDir.listFiles()
-            ?.filter { it.isDirectory }
+            ?.filter { it.isDirectory && !it.name.equals("Miscellaneous", ignoreCase = true) }
             ?.map { folder ->
                 val photos = folder.listFiles()
                     ?.filter { it.isFile && it.name.matches(Regex("\\d+\\.jpg")) }
@@ -384,10 +386,12 @@ class FileRepository {
             DATA_DIR.walkTopDown().forEach { f ->
                 if (f.isFile) {
                     totalBytes += f.length()
-                    if (f.name.matches(Regex("\\d+\\.jpg"))) photoCount++
+                    if (f.extension.lowercase() in setOf("jpg", "jpeg", "mp4")) photoCount++
                 }
             }
-            studentCount = DATA_DIR.listFiles()?.count { it.isDirectory } ?: 0
+            studentCount = DATA_DIR.listFiles()?.count {
+                it.isDirectory && !it.name.equals("Miscellaneous", ignoreCase = true)
+            } ?: 0
         }
         if (APP_DATA_DIR.exists()) {
             APP_DATA_DIR.walkTopDown().forEach { f ->
@@ -404,7 +408,58 @@ class FileRepository {
     suspend fun getAvailableStorage(): Long = withContext(Dispatchers.IO) {
         ROOT_DIR.parentFile?.freeSpace ?: Long.MAX_VALUE
     }
+
+    suspend fun scanMiscellaneousMedia(): List<MiscMediaItem> = withContext(Dispatchers.IO) {
+        val dir = MISCELLANEOUS_DIR
+        if (!dir.exists()) return@withContext emptyList()
+        dir.listFiles()
+            ?.filter { f ->
+                f.isFile && f.length() > 0L &&
+                    f.extension.lowercase() in setOf("jpg", "jpeg", "mp4")
+            }
+            ?.sortedByDescending { it.lastModified() }
+            ?.map { f ->
+                MiscMediaItem(
+                    file = f,
+                    isVideo = f.extension.lowercase() == "mp4"
+                )
+            }
+            ?: emptyList()
+    }
+
+    suspend fun getHighestMiscNumber(extension: String): Int = withContext(Dispatchers.IO) {
+        val dir = MISCELLANEOUS_DIR
+        if (!dir.exists()) return@withContext 0
+        dir.listFiles()
+            ?.filter { it.isFile && it.extension.equals(extension, ignoreCase = true) }
+            ?.mapNotNull { it.nameWithoutExtension.removePrefix("VID_").removePrefix("IMG_").toIntOrNull() }
+            ?.maxOrNull() ?: 0
+    }
+
+    suspend fun createMiscTargetFile(isVideo: Boolean): File = withContext(Dispatchers.IO) {
+        val dir = MISCELLANEOUS_DIR
+        dir.mkdirs()
+        val ext = if (isVideo) "mp4" else "jpg"
+        val next = (getHighestMiscNumber(ext) + 1).coerceAtLeast(1)
+        var candidate = File(dir, "$next.$ext")
+        var idx = next
+        while (candidate.exists()) {
+            idx++
+            candidate = File(dir, "$idx.$ext")
+        }
+        candidate
+    }
+
+    suspend fun deleteMiscMedia(fileName: String): Boolean = withContext(Dispatchers.IO) {
+        val target = File(MISCELLANEOUS_DIR, fileName)
+        if (target.exists()) target.delete() else false
+    }
 }
+
+data class MiscMediaItem(
+    val file: File,
+    val isVideo: Boolean
+)
 
 data class StudentFolderInfo(
     val folderName: String,

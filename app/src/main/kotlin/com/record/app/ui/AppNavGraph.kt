@@ -14,6 +14,7 @@ import com.record.app.ui.screens.home.HomeScreen
 import com.record.app.ui.screens.list.EditListScreen
 import com.record.app.ui.screens.list.OnboardingScreen
 import com.record.app.ui.screens.list.StudentListScreen
+import com.record.app.ui.screens.misc.MiscellaneousScreen
 import com.record.app.ui.screens.recording.RecordingFlowScreen
 import com.record.app.ui.screens.settings.DeleteAllDataScreen
 import com.record.app.ui.screens.settings.SettingsScreen
@@ -28,6 +29,8 @@ object Routes {
     const val EDIT_LIST = "editList"
     const val RECORDING = "recording/{name}"
     const val CAMERA = "camera/{name}"
+    const val MISCELLANEOUS = "miscellaneous"
+    const val MISC_CAMERA = "miscCamera"
     const val SETTINGS = "settings"
     const val DELETE_DATA = "deleteData"
 
@@ -64,6 +67,7 @@ fun AppNavGraph(
                     }
                 },
                 onStudentList = { navController.navigate(Routes.STUDENT_LIST) },
+                onMiscellaneous = { navController.navigate(Routes.MISCELLANEOUS) },
                 onSettings = { navController.navigate(Routes.SETTINGS) },
                 onCreateList = { navController.navigate(Routes.ONBOARDING) }
             )
@@ -96,6 +100,33 @@ fun AppNavGraph(
             EditListScreen(
                 viewModel = appViewModel,
                 hapticsEnabled = hapticsEnabled,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.MISCELLANEOUS) {
+            MiscellaneousScreen(
+                repo = repo,
+                onOpenBatchCamera = { navController.navigate(Routes.MISC_CAMERA) },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.MISC_CAMERA) {
+            CameraScreen(
+                studentName = "Miscellaneous",
+                isMiscellaneous = true,
+                fasterShooting = fasterShooting,
+                hapticsEnabled = hapticsEnabled,
+                defaultFlash = defaultFlash,
+                defaultLens = defaultLens,
+                onFlashChanged = { flash ->
+                    scope.launch { settingsRepo.setFlashMode(flash) }
+                },
+                onLensChanged = { lens ->
+                    scope.launch { settingsRepo.setCameraLens(lens) }
+                },
+                onDone = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -141,6 +172,7 @@ fun AppNavGraph(
 
             CameraScreen(
                 studentName = name,
+                isMiscellaneous = false,
                 fasterShooting = fasterShooting,
                 hapticsEnabled = hapticsEnabled,
                 defaultFlash = defaultFlash,
