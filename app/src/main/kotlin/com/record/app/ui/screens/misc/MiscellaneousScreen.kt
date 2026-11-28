@@ -399,8 +399,9 @@ fun MiscellaneousScreen(
 
 @Composable
 private fun MiscVideoThumb(file: File, modifier: Modifier = Modifier) {
-    val bmp by produceState<Bitmap?>(initialValue = null, file.absolutePath) {
-        value = withContext(Dispatchers.IO) {
+    var bmp by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(file.absolutePath) {
+        bmp = withContext(Dispatchers.IO) {
             try {
                 val retriever = MediaMetadataRetriever()
                 retriever.setDataSource(file.absolutePath)
