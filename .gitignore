@@ -13,4 +13,6 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+keystore/
 *.apk
+!Record-1.0.0.apk

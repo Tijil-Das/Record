@@ -283,14 +283,41 @@ fun EditListScreen(
                 } else {
                     itemsIndexed(localStudents, key = { _, s -> s.name }) { _, student ->
                         ReorderableItem(reorderState, key = student.name) { isDragging ->
+                            val onDragStart: (androidx.compose.ui.geometry.Offset) -> Unit = {
+                                orderBeforeDrag = localStudents
+                                haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
+                            }
+                            val onDragEnd: () -> Unit = {
+                                haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.TextHandleMove)
+                                val previousOrder = orderBeforeDrag
+                                orderBeforeDrag = null
+                                if (previousOrder != null && previousOrder != localStudents) {
+                                    viewModel.reorderStudents(localStudents)
+                                    scope.launch {
+                                        val res = snackbarHostState.showSnackbar(
+                                            "List reordered",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (res == SnackbarResult.ActionPerformed) {
+                                            localStudents = previousOrder
+                                            viewModel.reorderStudents(previousOrder)
+                                        }
+                                    }
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .longPressDraggableHandle(
+                                        onDragStarted = onDragStart,
+                                        onDragStopped = onDragEnd
+                                    )
                                     .background(
                                         if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh
                                         else Color.Transparent
                                     )
-                                    .padding(start = Space.lg, end = Space.xs)
+                                    .padding(start = Space.lg, end = Space.sm)
                                     .heightIn(min = Size.listRowMinHeight),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -335,43 +362,6 @@ fun EditListScreen(
                                         imageVector = AppIcons.Delete,
                                         contentDescription = "Delete ${student.name}",
                                         tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(Size.touchTarget)
-                                        .draggableHandle(
-                                            onDragStarted = {
-                                                orderBeforeDrag = localStudents
-                                                haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
-                                            },
-                                            onDragStopped = {
-                                                haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.TextHandleMove)
-                                                val previousOrder = orderBeforeDrag
-                                                orderBeforeDrag = null
-                                                if (previousOrder != null && previousOrder != localStudents) {
-                                                    viewModel.reorderStudents(localStudents)
-                                                    scope.launch {
-                                                        val res = snackbarHostState.showSnackbar(
-                                                            "List reordered",
-                                                            actionLabel = "Undo",
-                                                            duration = SnackbarDuration.Short
-                                                        )
-                                                        if (res == SnackbarResult.ActionPerformed) {
-                                                            localStudents = previousOrder
-                                                            viewModel.reorderStudents(previousOrder)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_drag_handle),
-                                        contentDescription = "Reorder ${student.name}",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(Size.icon)
                                     )
                                 }
                             }

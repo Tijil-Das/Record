@@ -286,7 +286,7 @@ fun MiscellaneousScreen(
                     AdaptiveButtonPair(
                         first = { itemModifier ->
                             AppPrimaryButton(
-                                text = "Phone photo batch",
+                                text = "Photo",
                                 onClick = { launchStockCameraBatch(isVideo = false) },
                                 leadingIcon = painterResource(R.drawable.ic_photo_camera),
                                 modifier = itemModifier
@@ -294,7 +294,7 @@ fun MiscellaneousScreen(
                         },
                         second = { itemModifier ->
                             AppSecondaryButton(
-                                text = "Phone video batch",
+                                text = "Video",
                                 onClick = { launchStockCameraBatch(isVideo = true) },
                                 leadingPainter = painterResource(R.drawable.ic_videocam),
                                 modifier = itemModifier

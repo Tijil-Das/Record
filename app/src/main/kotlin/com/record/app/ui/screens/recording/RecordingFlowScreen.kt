@@ -55,6 +55,7 @@ import com.record.app.data.SettingsRepository
 import com.record.app.data.StockBatchSession
 import com.record.app.data.StockCameraBatchManager
 import com.record.app.domain.NameNormalizer
+import com.record.app.ui.AddStudentResult
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.components.AppNoticeBanner
@@ -333,19 +334,31 @@ fun RecordingFlowScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = Space.md),
+                                .clip(RoundedCornerShape(Radius.md))
+                                .clickable { showSwitcherSheet = true }
+                                .padding(bottom = Space.md, top = Space.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             AvatarInitials(name = studentName, size = Size.avatarLarge)
                             Spacer(Modifier.width(Space.md))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = studentName,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = studentName,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(Modifier.width(Space.xs))
+                                    Icon(
+                                        imageVector = AppIcons.ChevronDown,
+                                        contentDescription = "Switch student",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(Size.iconSmall)
+                                    )
+                                }
                                 Text(
                                     text = if (state.lastSavedDisplay.isNotEmpty()) {
                                         "Saved at ${state.lastSavedDisplay}"
@@ -497,7 +510,6 @@ fun RecordingFlowScreen(
                         ) {
                             Text("Back")
                         }
-                        Spacer(Modifier.weight(1f))
 
                         val isLastStep = state.currentStep == RecordingStep.Notes
                         val isCurrentStepEmpty = when (state.currentStep) {
@@ -506,48 +518,49 @@ fun RecordingFlowScreen(
                             RecordingStep.Photos -> state.photos.isEmpty()
                             RecordingStep.Notes -> state.notes.isBlank()
                         }
-                        val buttonLabel = if (isLastStep) "Finish" else if (isCurrentStepEmpty) "Skip" else "Next"
+                        val nextUp = remember(listState.students, studentName) {
+                            appViewModel.nextNotDone(studentName)
+                        }
+                        val buttonLabel = when {
+                            isLastStep && nextUp != null -> "Finish and continue with ${nextUp.name}"
+                            isLastStep -> "Finish"
+                            isCurrentStepEmpty -> "Skip"
+                            else -> "Next"
+                        }
 
-                        AppPrimaryButton(
-                            text = buttonLabel,
-                            minHeight = Size.buttonMinHeight,
-                            onClick = {
-                                if (isLastStep) {
-                                    keyboardController?.hide()
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            viewModel.finishAndSaveSync()
-                                        }
-                                        appViewModel.refreshStudent(studentName)
-                                        haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
-                                        showFinishAnimation = true
-                                        delay(Motion.FinishPreviewMs)
-                                        showFinishAnimation = false
-
-                                        val next = appViewModel.nextNotDone(studentName)
-                                        val anyRemaining = listState.students.any {
-                                            it.name != studentName && it.status != StudentStatus.Done
-                                        }
-                                        if (next != null && anyRemaining) {
-                                            if (autoAdvanceEnabled) {
-                                                pendingAutoAdvanceNext = next.name
-                                                delay(autoAdvanceDelaySeconds * 1000L)
-                                                if (pendingAutoAdvanceNext == next.name) {
-                                                    pendingAutoAdvanceNext = null
-                                                    onFinishNext(next.name)
-                                                }
-                                            } else {
-                                                pendingAutoAdvanceNext = next.name
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            AppPrimaryButton(
+                                text = buttonLabel,
+                                minHeight = Size.buttonMinHeight,
+                                onClick = {
+                                    if (isLastStep) {
+                                        keyboardController?.hide()
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                viewModel.finishAndSaveSync()
                                             }
-                                        } else {
-                                            showAllDoneCelebration = true
+                                            appViewModel.refreshStudent(studentName)
+                                            haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
+
+                                            val next = appViewModel.nextNotDone(studentName)
+                                            val anyRemaining = listState.students.any {
+                                                it.name != studentName && it.status != StudentStatus.Done
+                                            }
+                                            if (next != null && anyRemaining) {
+                                                onFinishNext(next.name)
+                                            } else {
+                                                showAllDoneCelebration = true
+                                            }
                                         }
+                                    } else {
+                                        goNextStep()
                                     }
-                                } else {
-                                    goNextStep()
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
@@ -580,6 +593,14 @@ fun RecordingFlowScreen(
                 viewModel.saveCurrentData()
                 appViewModel.refreshStudent(studentName)
                 onJumpToStudent(target)
+            },
+            onQuickAddAndStart = { rawName ->
+                val cleanName = NameNormalizer.normalizeForDisplay(rawName)
+                viewModel.saveCurrentData()
+                appViewModel.refreshStudent(studentName)
+                if (appViewModel.addStudent(cleanName) is AddStudentResult.Success) {
+                    onJumpToStudent(cleanName)
+                }
             },
             onDismiss = { showSwitcherSheet = false }
         )
@@ -928,7 +949,7 @@ private fun PhotosStep(
             Spacer(Modifier.height(Space.lg))
 
             AppSecondaryButton(
-                text = "Open phone camera (batch)",
+                text = "Open camera",
                 onClick = onOpenStockBatchCamera,
                 leadingPainter = painterResource(R.drawable.ic_photo_camera),
                 modifier = Modifier

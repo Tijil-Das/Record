@@ -312,7 +312,7 @@ fun StudentListScreen(
                                         searchQuery = "",
                                         isDraggable = true,
                                         isDragging = isDragging,
-                                        onDragHandle = Modifier.draggableHandle(
+                                        onDragHandle = Modifier.longPressDraggableHandle(
                                             onDragStarted = {
                                                 orderBeforeDrag = localStudents
                                                 haptic.performIfEnabled(hapticsEnabled, HapticFeedbackType.LongPress)
@@ -374,6 +374,14 @@ fun StudentListScreen(
                     showAddDialog = false
                 }
             },
+            onAddAndStart = { name ->
+                val cleanName = NameNormalizer.normalizeForDisplay(name)
+                val res = viewModel.addStudent(cleanName)
+                if (res is AddStudentResult.Success) {
+                    showAddDialog = false
+                    onStudentClick(cleanName)
+                }
+            },
             onGoTo = { existingName ->
                 showAddDialog = false
                 searchQuery = existingName
@@ -427,12 +435,10 @@ private fun StudentRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (isDraggable) onDragHandle else Modifier)
             .background(bgColor)
             .clickable { onClick() }
-            .padding(
-                start = Space.lg,
-                end = if (isDraggable) Space.xs else Space.lg
-            )
+            .padding(horizontal = Space.lg)
             .heightIn(min = Size.listRowMinHeight),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -466,19 +472,6 @@ private fun StudentRow(
         }
         Spacer(Modifier.width(Space.sm))
         StatusIndicator(status = student.status)
-        if (isDraggable) {
-            Box(
-                modifier = onDragHandle.size(Size.touchTarget),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_drag_handle),
-                    contentDescription = "Reorder ${student.name}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(Size.icon)
-                )
-            }
-        }
     }
 }
 
@@ -486,6 +479,7 @@ private fun StudentRow(
 private fun QuickAddStudentDialog(
     existingNames: List<String>,
     onAdd: (String) -> Unit,
+    onAddAndStart: (String) -> Unit,
     onGoTo: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -542,7 +536,7 @@ private fun QuickAddStudentDialog(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(onDone = {
-                        if (error == null && name.isNotBlank()) onAdd(name)
+                        if (error == null && name.isNotBlank()) onAddAndStart(name)
                     })
                 )
                 duplicateMatch?.let { match ->
@@ -561,10 +555,16 @@ private fun QuickAddStudentDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = { onAdd(name) },
-                enabled = error == null && name.isNotBlank()
-            ) { Text("Add") }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                TextButton(
+                    onClick = { onAdd(name) },
+                    enabled = error == null && name.isNotBlank()
+                ) { Text("Add") }
+                TextButton(
+                    onClick = { onAddAndStart(name) },
+                    enabled = error == null && name.isNotBlank()
+                ) { Text("Add & start") }
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

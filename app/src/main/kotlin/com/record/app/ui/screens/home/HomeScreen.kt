@@ -25,6 +25,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.record.app.R
+import com.record.app.domain.NameNormalizer
+import com.record.app.ui.AddStudentResult
 import com.record.app.ui.AppViewModel
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.StudentUiState
@@ -193,18 +195,22 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            if (state.isInitialized && totalCount > 0) {
-                                TextButton(
-                                    onClick = { showPickerSheet = true },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = Size.touchTarget)
-                                ) {
-                                    Text(
-                                        text = "Pick another student",
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
+                            TextButton(
+                                onClick = {
+                                    if (!state.isInitialized) {
+                                        viewModel.initializeFirstRunStorage()
+                                    }
+                                    showPickerSheet = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = Size.touchTarget)
+                            ) {
+                                Text(
+                                    text = if (state.isInitialized && totalCount > 0) "Pick or add student"
+                                    else "Quick add & start",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
                             }
                         }
                     }
@@ -351,6 +357,12 @@ fun HomeScreen(
         StudentPickerBottomSheet(
             students = state.students,
             onSelect = { name -> onStartRecording(name) },
+            onQuickAddAndStart = { rawName ->
+                val cleanName = NameNormalizer.normalizeForDisplay(rawName)
+                if (viewModel.addStudent(cleanName) is AddStudentResult.Success) {
+                    onStartRecording(cleanName)
+                }
+            },
             onDismiss = { showPickerSheet = false }
         )
     }

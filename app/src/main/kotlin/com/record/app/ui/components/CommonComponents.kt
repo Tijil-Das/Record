@@ -52,6 +52,8 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.record.app.data.FileRepository
+import com.record.app.domain.DuplicateChecker
+import com.record.app.domain.NameNormalizer
 import com.record.app.ui.StudentStatus
 import com.record.app.ui.StudentUiState
 import com.record.app.ui.theme.AppIcons
@@ -982,6 +984,7 @@ fun StudentPickerBottomSheet(
     students: List<StudentUiState>,
     currentStudentName: String? = null,
     onSelect: (String) -> Unit,
+    onQuickAddAndStart: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -991,6 +994,16 @@ fun StudentPickerBottomSheet(
             val q = query.trim().lowercase()
             students.filter { it.name.lowercase().contains(q) }
         }
+    }
+    val candidate = remember(query) { NameNormalizer.normalizeForDisplay(query) }
+    val existingNames = remember(students) { students.map { it.name } }
+    val canQuickAdd = remember(candidate, existingNames, onQuickAddAndStart) {
+        onQuickAddAndStart != null &&
+            candidate.isNotBlank() &&
+            candidate.length <= 80 &&
+            !candidate.equals("Miscellaneous", ignoreCase = true) &&
+            !DuplicateChecker.isDuplicate(candidate, existingNames) &&
+            !DuplicateChecker.wouldCollideFolder(candidate, existingNames)
     }
 
     ModalBottomSheet(
@@ -1007,7 +1020,7 @@ fun StudentPickerBottomSheet(
                 .padding(horizontal = Space.lg)
         ) {
             Text(
-                text = "Pick a student",
+                text = if (onQuickAddAndStart != null) "Switch or add student" else "Pick a student",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -1016,19 +1029,50 @@ fun StudentPickerBottomSheet(
             Spacer(Modifier.height(Space.md))
             AppTextField(
                 value = query,
-                onValueChange = { query = it },
-                label = "Search name",
+                onValueChange = { if (it.length <= 80) query = it },
+                label = if (onQuickAddAndStart != null) "Search or add name" else "Search name",
                 leadingIcon = AppIcons.Search,
-                clearContentDescription = "Clear search"
+                clearContentDescription = "Clear search",
+                keyboardOptions = KeyboardOptions(
+                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = {
+                    when {
+                        filtered.size == 1 -> {
+                            onSelect(filtered.first().name)
+                            onDismiss()
+                        }
+                        canQuickAdd && onQuickAddAndStart != null -> {
+                            onQuickAddAndStart(candidate)
+                            onDismiss()
+                        }
+                    }
+                })
             )
+
+            if (canQuickAdd && onQuickAddAndStart != null) {
+                Spacer(Modifier.height(Space.sm))
+                AppOutlinedButton(
+                    text = "Add & start \"$candidate\"",
+                    onClick = {
+                        onQuickAddAndStart(candidate)
+                        onDismiss()
+                    },
+                    leadingIcon = AppIcons.Add,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
             Spacer(Modifier.height(Space.sm))
 
             if (filtered.isEmpty()) {
                 EmptyState(
-                    title = "No matching students",
-                    description = "Try a different name or clear the search.",
-                    actionLabel = if (query.isNotEmpty()) "Clear search" else null,
-                    onAction = if (query.isNotEmpty()) { { query = "" } } else null
+                    title = if (canQuickAdd) "Not in list yet" else "No matching students",
+                    description = if (canQuickAdd) "Tap above to add \"$candidate\" and start right away."
+                    else "Try a different name or clear the search.",
+                    actionLabel = if (!canQuickAdd && query.isNotEmpty()) "Clear search" else null,
+                    onAction = if (!canQuickAdd && query.isNotEmpty()) { { query = "" } } else null
                 )
             } else {
                 LazyColumn(

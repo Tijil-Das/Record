@@ -325,6 +325,12 @@ class AppViewModel(
             return AddStudentResult.Duplicate(collider)
         }
 
+        _listState.update { state ->
+            state.copy(
+                isInitialized = true,
+                students = state.students + StudentUiState(name = displayName)
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             repo.ensureDirectories()
             val updated = current + displayName
